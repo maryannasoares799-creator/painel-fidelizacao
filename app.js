@@ -1411,7 +1411,7 @@ function telaColdmail() {
   return `<div class="pilha">
     <div class="acoes">${state.podeEditar ? `<button type="button" class="btn" data-ir="cm-novo"><i class="ti ti-plus" aria-hidden="true"></i>Novo cold mail</button>` : ""}${ajuda('Os números do BillionMail podem mudar: abra o fornecedor e use "Editar" para atualizar.')}</div>
     ${periodoSel("cmMes", mes, mesesCm, "Mostra só os envios com data de disparo no mês escolhido: tamanho da base, números do BillionMail, respostas e orçamentos. A agenda e a lista de fornecedores continuam com todos os envios.")}
-    ${secao("h-cmt", "ti-chart-bar", "Resultado do e-mail", `${mes ? nomeMes(mes) + " · " : ""}Funil dos envios com números do BillionMail · o WhatsApp fica no ColdZap`, cmKpis(s, nForn, b))}
+    ${secao("h-cmt", "ti-chart-bar", "Resultado do e-mail", `${mes ? nomeMes(mes) + " · " : ""}Funil dos envios com números do BillionMail · o WhatsApp fica no ColdZap`, cmKpis(s, nForn, b), state.podeEditar ? `<button type="button" class="btn secundario" data-claude="cm-analise"><i class="ti ti-sparkles" aria-hidden="true"></i>Analisar com o Claude</button>` : "")}
     <div class="grade-2">
       ${painel("h-cmf", "ti-filter", `Funil do cold mail ${ajuda("O funil conta só os envios que já têm os números do BillionMail lançados, para as taxas saírem certas. Por isso a base limpa aqui pode ser menor que a do cartão, que soma todos os envios do período.")}`, "Só o e-mail · envios com números", funil(instEtapas(s), "var(--f-cm)"))}
       ${painel("h-cma", "ti-calendar-event", "Agenda", agenda.length ? `${agenda.length} envio(s)` : "", agenda.length ? `<ul class="pendencias">${agenda.map((d) => { const k = cmSituacao(d).k;
@@ -1448,6 +1448,7 @@ function telaCmFornecedor(k) {
       ${ref.base_link && /^https?:\/\//.test(ref.base_link) ? `<div><dt>Base de disparo</dt><dd><a href="${esc(ref.base_link)}" target="_blank" rel="noopener">Abrir a base</a></dd></div>` : ""}
       <div class="largo"><dt>Produto</dt><dd>${esc(f.produto || "—")}</dd></div>
     </dl>
+    ${state.podeEditar ? `<div class="acoes"><button type="button" class="btn secundario" data-claude="forn:${esc(f.k)}"><i class="ti ti-sparkles" aria-hidden="true"></i>Pedir ao Claude</button><span class="note">Carta nova, follow-up ou revisão de spam, já com os dados deste fornecedor.</span></div>` : ""}
     ${secao("h-cmr", "ti-chart-bar", "Resultado do e-mail", "Envios com números do BillionMail", cmKpis(tot, null))}
     ${secao("h-cmv", "ti-mail-forward", "Envios", `${f.envios.length} envio(s)`, `<div class="envios">${f.envios.map(envio).join("")}</div>
       ${state.podeEditar ? `<button type="button" class="btn secundario" style="justify-self:start;margin-top:14px" data-ir="cm-novo:${esc(f.k)}"><i class="ti ti-plus" aria-hidden="true"></i>Novo envio deste fornecedor</button>` : ""}`)}
@@ -1493,6 +1494,137 @@ function orcTabela(envioId) {
 const orcDoForm = () => [...document.querySelectorAll("#orcLinhas .orc-linha")].map((l) => {
   const o = { _id: l.dataset.orc || "" }; ORC_CAMPOS.forEach(([k]) => (o[k] = (l.querySelector(`[data-oc="${k}"]`)?.value || "").trim())); return o;
 }).filter((o) => ORC_CAMPOS.some(([k]) => o[k]));
+/* ---------- Pedir ao Claude (fase 1) ----------
+   O painel monta o pedido com os dados do fornecedor ou dos envios; a pessoa completa o que está entre
+   colchetes, copia e cola no Claude (as skills de cold mail fazem o resto). Nenhum dado de lead entra no pedido. */
+const pctTxt = (a, b) => (b ? br(pct(a, b)) + "%" : "—");
+function linhaEnvioClaude(d, comFornecedor) {
+  const s = instSomar([d]); const tem = temMetrica(d) && cmEnviado(d);
+  const partes = [d.data_disparo ? fmtData(d.data_disparo) : "sem data", ...(comFornecedor ? [String(d.empresa || "").trim(), d.produto || ""] : []), baseNome(d)];
+  if (d.assunto) partes.push(`assunto: "${String(d.assunto).trim()}"`);
+  if (num(d.base_limpa) != null) partes.push(`base limpa ${num(d.base_limpa)}`);
+  partes.push(tem ? `entregues ${pctTxt(s.entregues, s.env)} · lido ${pctTxt(s.abertos, s.entregues)} · cliques ${pctTxt(s.cliques, s.entregues)}` : d.data_disparo > hojeLocal() ? "programado" : "sem números do BillionMail ainda");
+  partes.push(`${num(d.respostas) ?? 0} resposta(s) · ${num(d.orcamentos) ?? 0} orçamento(s)`);
+  return "- " + partes.filter(Boolean).join(" · ");
+}
+function pedidoCarta(f) {
+  const envios = (f.envios || []).slice().sort((a, b) => (a.data_disparo || "").localeCompare(b.data_disparo || ""));
+  return [
+    "Escreva um cold mail com a skill gerador-de-cold-mail.", "",
+    "SOLICITAÇÃO",
+    `Fornecedor: ${f.empresa || "[preencher]"}`,
+    `ID do cliente: ${f.chave || "[preencher]"}`,
+    `Produto/serviço: ${f.produto || "[preencher]"}`,
+    "Site do fornecedor: [cole o site]",
+    "Dor principal: [Volume / Lote mínimo / Regionalização / Outra]",
+    "Região atendida: [nacional ou a região]",
+    "Lote mínimo: [se houver]",
+    "Intenção da base: [Produto / Segmento]",
+    "Remetente: [confirmar quem envia]",
+    `Solicitante: ${f.solicitante || "[preencher]"}`, "",
+    "HISTÓRICO DESTE FORNECEDOR NO PAINEL",
+    ...(envios.length ? envios.map((d) => linhaEnvioClaude(d)) : ["Primeiro envio deste fornecedor."]), "",
+    "O QUE EU PRECISO",
+    "- A carta pronta para o BillionMail, com 2 ou 3 sugestões de assunto e o bloco \"Para o registro\".",
+    ...(envios.length ? ["- Use um gancho e um assunto diferentes dos envios anteriores."] : []),
+  ].join("\n");
+}
+function pedidoFollowup(f, d) {
+  const s = instSomar([d]); const tem = temMetrica(d);
+  return [
+    "Monte o follow-up deste cold mail com a skill entregabilidade-cold-mail.", "",
+    "ENVIO",
+    `Fornecedor: ${f.empresa || ""}`,
+    `Produto/serviço: ${f.produto || "[preencher]"}`,
+    `Disparo: ${d.data_disparo ? fmtData(d.data_disparo) : "sem data"} · ${baseNome(d)}${d.remetente ? " · remetente " + d.remetente : ""}`,
+    `Assunto original: ${d.assunto ? `"${String(d.assunto).trim()}"` : "[cole o assunto]"}`,
+    `Números: ${tem ? `${s.env} enviados · entregues ${pctTxt(s.entregues, s.env)} · lido ${pctTxt(s.abertos, s.entregues)} · cliques ${pctTxt(s.cliques, s.entregues)}` : "ainda sem os números do BillionMail"} · ${num(d.respostas) ?? 0} resposta(s) · ${num(d.orcamentos) ?? 0} orçamento(s)`, "",
+    "CARTA ORIGINAL",
+    "[cole aqui a carta que foi enviada]", "",
+    "O QUE EU PRECISO",
+    "- O e-mail de follow-up, curto, com 2 sugestões de assunto.",
+    "- Para quem mandar (quem abriu e não respondeu, ou quem não abriu) e quando.",
+  ].join("\n");
+}
+function pedidoSpam(f) {
+  return [
+    "Revise o risco de spam desta carta antes do disparo, com a skill entregabilidade-cold-mail.", "",
+    `Fornecedor: ${f.empresa || "[preencher]"} · Produto/serviço: ${f.produto || "[preencher]"}`,
+    "Assunto previsto: [cole o assunto]",
+    "Remetente: [quem envia]", "",
+    "CARTA",
+    "[cole aqui a carta]", "",
+    "O QUE EU PRECISO",
+    "- Os pontos de risco e, se precisar, a carta corrigida.",
+  ].join("\n");
+}
+function pedidoAnalise(lista, mes) {
+  const s = cmTotais(lista); const ord = lista.slice().sort((a, b) => (a.data_disparo || "").localeCompare(b.data_disparo || ""));
+  return [
+    "Analise os resultados dos cold mails abaixo e me dê insights para os próximos disparos.", "",
+    `PERÍODO: ${mes ? nomeMes(mes) : "todos os meses"}`,
+    `RESUMO: ${lista.length} envio(s) · ${s.n} com números do BillionMail · entregues ${pctTxt(s.entregues, s.env)} · lido ${pctTxt(s.abertos, s.entregues)} · cliques ${pctTxt(s.cliques, s.entregues)} · ${s.respostas} resposta(s) · ${s.orcamentos} orçamento(s) (${pctTxt(s.orcamentos, s.respostas)} das respostas)`, "",
+    "ENVIOS (data · fornecedor · produto · base · assunto · números)",
+    ...ord.map((d) => linhaEnvioClaude(d, true)), "",
+    "O QUE EU PRECISO",
+    "1. O que funcionou melhor (assuntos, produtos, tipo de base) e o que não funcionou.",
+    "2. Padrões nos envios com mais respostas e orçamentos.",
+    "3. Três recomendações práticas para os próximos disparos, incluindo o que testar num A/B.",
+    "Considere que os volumes ainda são pequenos e diga quando uma conclusão precisa de mais envios.",
+  ].join("\n");
+}
+let pedidoAtual = null;
+function abrirClaude(ref) {
+  let titulo = "Pedir ao Claude"; let tipos = [];
+  if (ref.startsWith("forn:")) {
+    const f = cmFornecedores().find((x) => x.k === ref.slice(5)); if (!f) return;
+    const enviados = f.envios.filter(cmEnviado).sort((a, b) => (b.data_disparo || "").localeCompare(a.data_disparo || ""));
+    titulo = `Pedir ao Claude · ${f.empresa}`;
+    tipos = [{ k: "carta", rot: "Carta nova", ic: "ti-mail-plus", gerar: () => pedidoCarta(f) }];
+    if (enviados.length) tipos.push({ k: "followup", rot: "Follow-up", ic: "ti-mail-forward", envios: enviados, gerar: (i = 0) => pedidoFollowup(f, enviados[i] || enviados[0]) });
+    tipos.push({ k: "spam", rot: "Revisar risco de spam", ic: "ti-shield-check", gerar: () => pedidoSpam(f) });
+  } else if (ref === "cm-analise") {
+    const mes = state.cmMes; const lista = state.cm.filter((d) => !mes || (d.data_disparo || "").startsWith(mes));
+    titulo = "Pedir ao Claude · análise dos resultados";
+    tipos = [{ k: "analise", rot: mes ? `Análise de ${nomeMes(mes)}` : "Análise de todos os meses", ic: "ti-chart-dots", gerar: () => pedidoAnalise(lista, mes) }];
+  } else if (ref === "form") {
+    const v = (k) => ($("c_" + k)?.value ?? "").trim();
+    const chave = normChave(v("chave")); const base = chave ? cmFornecedores().find((x) => x.k === chave) : null;
+    const f = { empresa: v("empresa"), chave: v("chave"), produto: v("produto"), solicitante: v("solicitante"), envios: base ? base.envios : [] };
+    titulo = `Pedir ao Claude${f.empresa ? " · " + f.empresa : ""}`;
+    tipos = [{ k: "carta", rot: "Carta", ic: "ti-mail-plus", gerar: () => pedidoCarta(f) }];
+  }
+  if (!tipos.length) return;
+  pedidoAtual = { tipos, atual: tipos[0].k, envio: 0 };
+  let dlg = $("claudeDlg");
+  if (!dlg) { dlg = document.createElement("dialog"); dlg.id = "claudeDlg"; dlg.className = "dlg"; document.body.appendChild(dlg); }
+  dlg.innerHTML = `<div class="dlg-box">
+    <div class="dlg-cab"><b><i class="ti ti-sparkles" aria-hidden="true"></i>${esc(titulo)}</b><button type="button" class="linkbtn" data-claude-fechar="1" aria-label="Fechar"><i class="ti ti-x" aria-hidden="true"></i></button></div>
+    <p class="note">O painel monta o pedido com os dados que já estão aqui. Complete o que estiver entre colchetes, copie e cole no Claude.</p>
+    ${tipos.length > 1 ? `<div class="dlg-tipos" role="group" aria-label="O que pedir">${tipos.map((x) => `<button type="button" class="btn secundario" data-claude-tipo="${x.k}" aria-pressed="${x.k === pedidoAtual.atual}"><i class="ti ${x.ic}" aria-hidden="true"></i>${x.rot}</button>`).join("")}</div>` : ""}
+    <div id="claudeEnvioBox"></div>
+    <label class="campo" for="claudeTxt">Pedido<textarea id="claudeTxt" rows="16" spellcheck="false"></textarea></label>
+    <div class="acoes"><button type="button" class="btn" data-claude-copiar="abrir"><i class="ti ti-external-link" aria-hidden="true"></i>Copiar e abrir o Claude</button><button type="button" class="btn secundario" data-claude-copiar="so"><i class="ti ti-copy" aria-hidden="true"></i>Só copiar</button><span class="status-line" id="claudeMsg" role="status"></span></div>
+    <p class="note"><i class="ti ti-lock" aria-hidden="true"></i> Dados de leads (nome, e-mail e telefone) nunca entram no pedido.</p>
+  </div>`;
+  preencherClaude();
+  dlg.showModal();
+}
+function preencherClaude() {
+  const tp = pedidoAtual.tipos.find((x) => x.k === pedidoAtual.atual);
+  const box = $("claudeEnvioBox");
+  if (box) box.innerHTML = tp.envios && tp.envios.length > 1 ? `<label class="campo" for="claudeEnvio">Envio<select id="claudeEnvio">${tp.envios.map((d, i) => `<option value="${i}"${i === pedidoAtual.envio ? " selected" : ""}>${d.data_disparo ? fmtData(d.data_disparo) : "Sem data"} · ${esc(baseNome(d))}${d.assunto ? " · " + esc(String(d.assunto).trim()) : ""}</option>`).join("")}</select></label>` : "";
+  $("claudeTxt").value = tp.gerar(pedidoAtual.envio);
+  document.querySelectorAll("[data-claude-tipo]").forEach((b) => b.setAttribute("aria-pressed", b.dataset.claudeTipo === pedidoAtual.atual ? "true" : "false"));
+  const m = $("claudeMsg"); if (m) m.textContent = "";
+}
+async function copiarClaude(abrir) {
+  const txt = $("claudeTxt"); const m = $("claudeMsg");
+  let ok = false;
+  try { await navigator.clipboard.writeText(txt.value); ok = true; } catch (e) { txt.select(); try { ok = document.execCommand("copy"); } catch (e2) { ok = false; } }
+  if (m) m.textContent = ok ? (abrir ? "Copiado. No Claude, cole com Ctrl+V." : "Copiado.") : "Não consegui copiar: selecione o texto e copie com Ctrl+C.";
+  if (ok && abrir) window.open("https://claude.ai/new", "_blank", "noopener");
+}
 function telaCmForm(id, chavePre) {
   const novo = !id;
   const base = chavePre ? cmFornecedores().find((x) => x.k === chavePre) : null;
@@ -1506,6 +1638,7 @@ function telaCmForm(id, chavePre) {
   const pctv = (v) => (v != null && v !== "" ? br(v) : "");
   const voltar = !novo ? `cmf:${esc(normChave(d.chave) || "sem-id:" + String(d.empresa || "").trim().toLowerCase())}` : base ? `cmf:${esc(base.k)}` : "coldmail";
   return `<form id="cmForm" class="form" data-id="${esc(id || "")}" data-voltar="${voltar}" novalidate>
+    ${state.podeEditar ? `<div class="acoes"><button type="button" class="btn secundario" data-claude="form"><i class="ti ti-sparkles" aria-hidden="true"></i>Pedir a carta ao Claude</button><span class="note">Usa o fornecedor, o ID, o produto e o solicitante preenchidos abaixo.</span></div>` : ""}
     <fieldset><legend>Fornecedor e envio</legend><div class="campos">
       ${f("empresa", "Fornecedor", "text", String(d.empresa || "").trim(), ' required autocomplete="off"')}
       ${f("chave", "ID do cliente", "text", String(d.chave || "").replace(/\.0$/, ""), ' placeholder="ex.: 26-40549-1"')}
@@ -2217,6 +2350,10 @@ state.vista = lerVista();
 
 /* ---------- eventos ---------- */
 document.addEventListener("click", (ev) => {
+  const cla = ev.target.closest("[data-claude]"); if (cla) return abrirClaude(cla.dataset.claude);
+  const clt = ev.target.closest("[data-claude-tipo]"); if (clt) { pedidoAtual.atual = clt.dataset.claudeTipo; pedidoAtual.envio = 0; return preencherClaude(); }
+  const clc = ev.target.closest("[data-claude-copiar]"); if (clc) return copiarClaude(clc.dataset.claudeCopiar === "abrir");
+  if (ev.target.closest("[data-claude-fechar]")) return $("claudeDlg")?.close();
   const oir = ev.target.closest("[data-orc-ir]");
   if (oir) {
     ir({ tipo: "cm", id: oir.dataset.orcIr });
@@ -2315,6 +2452,7 @@ document.addEventListener("drop", (ev) => {
 });
 document.addEventListener("change", (ev) => {
   const el = ev.target;
+  if (el.id === "claudeEnvio") { pedidoAtual.envio = +el.value || 0; return preencherClaude(); }
   if (el.id === "z_arquivo") { const f = el.files?.[0]; el.value = ""; return czLerArquivo(f); }
   if (el.id === "z_folha" && state.czUp?.wb) { state.czUp.folha = el.value; czCarregarFolha(); const b = $("czPrevia"); if (b) b.innerHTML = czPreviaHtml(); return; }
   if (el.dataset.czmap && state.czUp?.mapa) { state.czUp.mapa[el.dataset.czmap] = el.value; return czRenderResumo(); }

@@ -545,6 +545,18 @@ td.nowrap { white-space: nowrap; }
 .orc-titulo { display: flex; gap: 6px; align-items: center; font-size: 13.5px; }
 .orc-titulo i { color: var(--primaria); font-size: 16px; }
 .orc-tabela table { font-size: 13px; }
+/* Pedir ao Claude: janela com o pedido pronto para copiar */
+.dlg { border: 0; padding: 0; background: transparent; width: min(780px, 94vw); max-height: 92vh; color: var(--ink); }
+.dlg::backdrop { background: rgba(4, 9, 20, .62); }
+.dlg-box { background: var(--surface); border: 1px solid var(--line); border-radius: 16px; padding: 20px 22px 18px; display: grid; gap: 12px; box-shadow: 0 30px 70px -20px rgba(0, 0, 0, .55); }
+.dlg-cab { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+.dlg-cab b { display: flex; gap: 8px; align-items: center; font-size: 17px; }
+.dlg-cab b i { color: var(--primaria); font-size: 20px; }
+.dlg-cab .linkbtn { font-size: 20px; text-decoration: none; }
+.dlg-tipos { display: flex; flex-wrap: wrap; gap: 8px; }
+.dlg-tipos .btn[aria-pressed="true"] { background: var(--primaria); border-color: var(--primaria); color: #fff; }
+#claudeTxt { width: 100%; min-height: 300px; resize: vertical; font: 12.5px/1.55 var(--mono); }
+.dlg .note i { color: var(--muted); }
 .orc-tabela :is(td, th) { padding: 8px 10px; }
 .orc-tabela th { white-space: normal; vertical-align: bottom; }
 .orc-tabela td:is(.c-data, .c-id_orcamento, .c-email, .c-telefone, .c-regiao, .c-perfil) { white-space: nowrap; }
