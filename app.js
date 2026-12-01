@@ -934,7 +934,8 @@ function telaCzDisparo(id) {
       <div><dt>Data do disparo</dt><dd>${fmtData(d.data)}</dd></div>
       <div><dt>Situação</dt><dd>${czSituacao(d, m).chip}</dd></div>
       <div><dt>Quem envia</dt><dd>${esc(d.remetente || "")}</dd></div>
-      ${d.base ? `<div><dt>Base</dt><dd>${esc(d.base)}</dd></div>` : ""}
+      ${(() => { const k = normChave(d.chave); const ems = k ? state.cm.filter((x) => normChave(x.chave) === k) : []; const limpa = ems.reduce((a, x) => a + (num(x.base_limpa) || 0), 0);
+        return ems.length ? `<div class="largo"><dt>Base dividida</dt><dd>${m.total} no WhatsApp (esta lista) · ${limpa} no e-mail (Cold mail) · ${m.total + limpa} no total</dd></div>` : d.base ? `<div><dt>Base</dt><dd>${esc(d.base)}</dd></div>` : ""; })()}
       ${d.solicitante ? `<div><dt>Solicitante</dt><dd>${esc(d.solicitante)}</dd></div>` : ""}
     </dl>
     ${state.podeEditar ? `<div class="acoes"><button type="button" class="btn secundario" data-claude="cz:${esc(d.id)}"><i class="ti ti-sparkles" aria-hidden="true"></i>Pedir à IA</button><span class="note">Mensagem nova de WhatsApp ou análise desta lista, já com os dados dela.</span></div>` : ""}
@@ -1253,8 +1254,7 @@ function telaCzForm(id, chavePre) {
       ${f("data", "Data do disparo do WhatsApp", "date", String(d.data || "").slice(0, 10))}
       ${f("remetente", "Quem envia", "text", d.remetente)}
       ${f("solicitante", "Solicitante", "text", d.solicitante)}
-      <label class="campo largo" for="z_base">Sobre a base (opcional)<input type="text" id="z_base" value="${esc(d.base || "")}" placeholder="ex.: 20 leads no WhatsApp; 300 receberam o e-mail pelo BillionMail"></label>
-    </div></fieldset>
+    </div><p class="note" style="margin:0">A base é contada pelo painel: os leads desta lista (WhatsApp) e a base limpa do Cold mail com o mesmo ID do cliente (e-mail).</p></fieldset>
     <fieldset><legend>2. ${novo ? "Planilha com os leads" : "Acrescentar leads (opcional)"}</legend>
       <p class="note" style="margin:0">${novo ? "A primeira linha da planilha precisa ter os títulos das colunas: Nome, Empresa, Celular, Mensagem… A planilha do WhatsApp que já usamos entra direto." : `A lista tem ${nAtuais} lead(s). Os da planilha entram no fim, e quem já está na lista (mesmo celular) fica de fora.`}</p>
       <label class="arquivo" id="czDrop" for="z_arquivo"><i class="ti ti-file-spreadsheet" aria-hidden="true"></i><span><b>Escolher a planilha</b> ou arrastar o arquivo para cá</span><small>Excel (.xlsx ou .xls) ou CSV</small>
@@ -1291,7 +1291,7 @@ async function salvarCzForm(form) {
       origem: "planilha", criado_em: agora, atualizado_em: agora };
   });
   const todos = [...atuais, ...novos];
-  const dados = { empresa: v("empresa"), chave: v("chave"), produto: v("produto"), data: v("data"), remetente: v("remetente"), solicitante: v("solicitante"), base: v("base"),
+  const dados = { empresa: v("empresa"), chave: v("chave"), produto: v("produto"), data: v("data"), remetente: v("remetente"), solicitante: v("solicitante"),
     leads: todos.length, metricas: czCalc(todos), atualizado_em: agora };
   const btn = $("czSalvar"); if (btn) btn.disabled = true;
   aviso(novos.length ? `Gravando ${novos.length} lead(s)…` : "Salvando…");
@@ -1938,6 +1938,27 @@ const opcoesGancho = (sel) => {
   const todos = GANCHOS.flatMap(([, g]) => g); const extra = sel && !todos.includes(sel) ? `<option selected>${esc(sel)}</option>` : "";
   return `<option value="">Não informado</option>${extra}${GANCHOS.map(([fam, g]) => `<optgroup label="${esc(fam)}">${g.map((x) => `<option${x === sel ? " selected" : ""}>${esc(x)}</option>`).join("")}</optgroup>`).join("")}`;
 };
+/* Base dividida no formulário do Cold mail, contada pelo painel para não divergir:
+   e-mail = base limpa deste envio (mais a outra metade, no teste A/B); WhatsApp = leads da lista do ColdZap com o mesmo ID. */
+function cmCanaisHtml(id, chave, limpaV, ab) {
+  const limpa = num(limpaV); const k = normChave(chave || "");
+  const outra = k && (ab === "A" || ab === "B") ? state.cm.filter((x) => x.id !== id && normChave(x.chave) === k && x.base_ab === (ab === "A" ? "B" : "A") && num(x.base_limpa) != null) : [];
+  const nOutra = outra.reduce((a, x) => a + num(x.base_limpa), 0);
+  const cz = k ? state.cz.find((z) => normChave(z.chave) === k) : null; const zap = cz ? czMetricas(cz).total : null;
+  const total = limpa == null && zap == null ? null : (limpa || 0) + nOutra + (zap || 0);
+  return `<div class="canais-base" id="cmCanais" aria-live="polite">
+    <div class="cm"><i class="ti ti-mail-forward" aria-hidden="true"></i><div><b>${limpa ?? "—"}</b><span>Base do Cold mail (e-mail)</span><small>${limpa == null ? "Preencha a base limpa" : "Base limpa deste envio"}${outra.length ? ` · metade ${ab === "A" ? "B" : "A"}: ${nOutra}` : ""}</small></div></div>
+    <div class="cz"><i class="ti ti-brand-whatsapp" aria-hidden="true"></i><div><b>${zap ?? "—"}</b><span>Base do ColdZap (WhatsApp)</span><small>${cz ? "Leads na lista do ColdZap" : k ? "Ainda sem lista no ColdZap" : "Preencha o ID do cliente"}</small></div></div>
+    <div class="tot"><i class="ti ti-users-group" aria-hidden="true"></i><div><b>${total ?? "—"}</b><span>Base total separada</span><small>${outra.length ? "As duas metades do e-mail + o WhatsApp" : "E-mail + WhatsApp"}</small></div></div>
+  </div>`;
+}
+/* Enquanto ninguém digita o Success, o "Enviados" acompanha a base limpa. */
+function cmCanaisVivo(el) {
+  const e = $("c_enviados"); const form = $("cmForm"); if (!form) return;
+  if (el?.id === "c_enviados") { if (e) e.dataset.auto = e.value.trim() === "" ? "1" : ""; return; }
+  if (el && e && e.dataset.auto === "1") e.value = $("c_base_limpa")?.value ?? "";
+  const box = $("cmCanais"); if (box) box.outerHTML = cmCanaisHtml(form.dataset.id, $("c_chave")?.value, $("c_base_limpa")?.value, $("c_base_ab")?.value);
+}
 function telaCmForm(id, chavePre) {
   const novo = !id;
   const base = chavePre ? cmFornecedores().find((x) => x.k === chavePre) : null;
@@ -1970,8 +1991,9 @@ function telaCmForm(id, chavePre) {
       <label class="campo" for="c_gancho">Gancho<select id="c_gancho"${dis}>${opcoesGancho(d.gancho)}</select></label>
       <label class="campo largo" for="c_carta">Carta enviada<textarea id="c_carta" rows="8" placeholder="Cole aqui a carta, da saudação à assinatura"${dis}>${esc(d.carta || "")}</textarea></label>
     </div></fieldset>
-    <fieldset><legend>BillionMail</legend><p class="note" style="margin:0">Copie da tela de Analytics: os percentuais como aparecem (aceita vírgula). Se deixar "Enviados" em branco, o painel usa a base limpa.</p><div class="campos">
-      ${f("enviados", "Enviados (Success)", "number", bm.enviados, ' min="0" step="1" inputmode="numeric"')}
+    <fieldset><legend>BillionMail</legend><p class="note" style="margin:0">A base de cada canal vem sozinha, pelo ID do cliente. O "Enviados" já vem com a base do e-mail: troque só se o Success do BillionMail for outro número. Os percentuais, copie da tela de Analytics como aparecem (aceita vírgula).</p>
+      ${cmCanaisHtml(id, d.chave, d.base_limpa, d.base_ab)}<div class="campos">
+      ${f("enviados", "Enviados (Success)", "number", bm.enviados ?? d.base_limpa, ` min="0" step="1" inputmode="numeric"${bm.enviados == null ? ' data-auto="1"' : ""}`)}
       ${f("delivered_pct", "Delivered % (entregues)", "text", pctv(bm.delivered_pct), ' inputmode="decimal" placeholder="ex.: 98,5"')}
       ${f("opened_pct", "Opened % (lido)", "text", pctv(bm.opened_pct), ' inputmode="decimal"')}
       ${f("clicked_pct", "Clicked % (cliques)", "text", pctv(bm.clicked_pct), ' inputmode="decimal"')}
@@ -2005,7 +2027,7 @@ async function salvarCm(form) {
     frente: "coldmail", empresa: v("empresa"), chave: v("chave"), produto: v("produto"), solicitante: v("solicitante"),
     data_solicitacao: v("data_solicitacao"), data_disparo: v("data_disparo"), base_ab: v("base_ab") || "Inteira",
     remetente: v("remetente"), assunto: v("assunto"), gancho: v("gancho"), carta: v("carta"), base_link: v("base_link"), tamanho_base: n("tamanho_base"), base_limpa: n("base_limpa"),
-    bm: { enviados: n("enviados") ?? (metricas ? n("base_limpa") : null), delivered_pct: p("delivered_pct"), opened_pct: p("opened_pct"), clicked_pct: p("clicked_pct"), bounced_pct: p("bounced_pct") },
+    bm: { enviados: ($("c_enviados")?.dataset.auto === "1" ? null : n("enviados")) ?? (metricas ? n("base_limpa") : null), delivered_pct: p("delivered_pct"), opened_pct: p("opened_pct"), clicked_pct: p("clicked_pct"), bounced_pct: p("bounced_pct") },
     respostas: n("respostas"), orcamentos: nOrc, obs: v("obs"), atualizado_em: agora,
   };
   const btn = $("cmSalvar"); if (btn) btn.disabled = true;
@@ -2350,7 +2372,7 @@ function atualizar() {
   if (!iniciado) return;
   const r = state.rota; const a = document.activeElement?.id || "";
   if ((r.tipo === "inst" || r.tipo === "inst-novo") && $("instForm")) return;
-  if ((r.tipo === "cm" || r.tipo === "cm-novo") && $("cmForm")) return;
+  if ((r.tipo === "cm" || r.tipo === "cm-novo") && $("cmForm")) return cmCanaisVivo(null);
   if ((r.tipo === "fid-novo" || r.tipo === "fid-editar") && $("fidForm")) return;
   if ((r.tipo === "cz-nova" || r.tipo === "cz-editar") && $("czForm")) return;
   if (a.startsWith("obs-") || a.startsWith("czobs-")) return;
@@ -2785,6 +2807,7 @@ document.addEventListener("input", (ev) => {
   if (ev.target.id === "czBuscaLista") { state.czBuscaLista = ev.target.value; renderCzLista(); }
   if (ev.target.id === "instBusca") { state.instBusca = ev.target.value; renderInstLista(); }
   if (ev.target.id === "z_padrao" && state.czUp) { state.czUp.padrao = ev.target.value; czRenderResumo(); }
+  if (["c_base_limpa", "c_chave", "c_enviados", "c_base_ab"].includes(ev.target.id)) cmCanaisVivo(ev.target);
 });
 /* Planilha do ColdZap: arrastar o arquivo para a caixa. Fora da caixa, o arquivo solto não abre no lugar do painel. */
 ["dragenter", "dragover"].forEach((t) => document.addEventListener(t, (ev) => {
