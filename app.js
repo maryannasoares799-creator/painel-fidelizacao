@@ -1,6 +1,11 @@
 const STATUS = { aguardando: "Sem resposta", interessado: "Interessado", sem_interesse: "Sem interesse", saiu: "Pediu para sair" };
 const ENVIO = { "": "Não enviado", enviado: "Enviado", nao_existe: "Número não existe" };
 const BASE_AB = ["Inteira", "A", "B"];
+/* Ganchos do cold mail, com os nomes fixos da biblioteca do time (por família). */
+const GANCHOS = [["Histórico na plataforma", ["Cotação anterior", "Cotação recente", "Recompra", "Voltou a cotar", "Pouco retorno"]],
+  ["Contexto do lead", ["Segmento e região", "Época do ano", "Norma ou exigência"]],
+  ["Problema do comprador", ["Fornecedor perto", "Quantidade flexível", "Demanda pontual", "Segundo fornecedor", "Reposição sem parar"]],
+  ["Formato", ["Pergunta direta"]]];
 const state = {
   pastas: [], estrategia: null, disparos: [], leads: [], bases: {}, inst: [], cm: [], cz: [], czLeads: [], carregado: {}, czSel: new Set(), fidSel: new Set(),
   downloads: null, leadsOk: false, czOk: false, orcs: [], orcOk: false, orcErro: false, podeEditar: true, rota: { tipo: "inicio" }, vista: "caixas",
@@ -1411,7 +1416,7 @@ function telaColdmail() {
   return `<div class="pilha">
     <div class="acoes">${state.podeEditar ? `<button type="button" class="btn" data-ir="cm-novo"><i class="ti ti-plus" aria-hidden="true"></i>Novo cold mail</button>` : ""}${ajuda('Os números do BillionMail podem mudar: abra o fornecedor e use "Editar" para atualizar.')}</div>
     ${periodoSel("cmMes", mes, mesesCm, "Mostra só os envios com data de disparo no mês escolhido: tamanho da base, números do BillionMail, respostas e orçamentos. A agenda e a lista de fornecedores continuam com todos os envios.")}
-    ${secao("h-cmt", "ti-chart-bar", "Resultado do e-mail", `${mes ? nomeMes(mes) + " · " : ""}Funil dos envios com números do BillionMail · o WhatsApp fica no ColdZap`, cmKpis(s, nForn, b), state.podeEditar ? `<button type="button" class="btn secundario" data-claude="cm-analise"><i class="ti ti-sparkles" aria-hidden="true"></i>Analisar com o Claude</button>` : "")}
+    ${secao("h-cmt", "ti-chart-bar", "Resultado do e-mail", `${mes ? nomeMes(mes) + " · " : ""}Funil dos envios com números do BillionMail · o WhatsApp fica no ColdZap`, cmKpis(s, nForn, b), state.podeEditar ? `<span class="acoes-cab"><button type="button" class="btn secundario" data-claude="cm-comparar"><i class="ti ti-arrows-diff" aria-hidden="true"></i>Comparar envios</button><button type="button" class="btn secundario" data-claude="cm-analise"><i class="ti ti-sparkles" aria-hidden="true"></i>Analisar com o Claude</button></span>` : "")}
     <div class="grade-2">
       ${painel("h-cmf", "ti-filter", `Funil do cold mail ${ajuda("O funil conta só os envios que já têm os números do BillionMail lançados, para as taxas saírem certas. Por isso a base limpa aqui pode ser menor que a do cartão, que soma todos os envios do período.")}`, "Só o e-mail · envios com números", funil(instEtapas(s), "var(--f-cm)"))}
       ${painel("h-cma", "ti-calendar-event", "Agenda", agenda.length ? `${agenda.length} envio(s)` : "", agenda.length ? `<ul class="pendencias">${agenda.map((d) => { const k = cmSituacao(d).k;
@@ -1437,7 +1442,7 @@ function telaCmFornecedor(k) {
         <div><b>${tem ? br(pct(s.cliques, s.entregues)) + "%" : "—"}</b><span>Cliques</span></div><div><b>${num(d.respostas) ?? "—"} / ${num(d.orcamentos) ?? "—"}</b><span>Respostas / orçamentos</span></div></div>
       ${sit.k === "programado" || sit.k === "hoje" ? `<p class="note">As métricas entram depois do envio, pela tela de Analytics do BillionMail.</p>` : sit.k === "sem_metricas" ? `<p class="note" style="color:var(--bad)">Já passou da data do disparo e ainda não há números do BillionMail. ${state.podeEditar ? "Use “Editar” para lançar." : ""}</p>` : ""}
       ${orcTabela(d.id)}
-      ${d.assunto ? `<p class="note">Assunto: ${esc(d.assunto)}</p>` : ""}${d.obs ? `<p class="note">Obs.: ${esc(d.obs)}</p>` : ""}</article>`; };
+      ${d.assunto || d.gancho ? `<p class="note">${[d.assunto ? "Assunto: " + esc(d.assunto) : "", d.gancho ? "Gancho: " + esc(d.gancho) : ""].filter(Boolean).join(" · ")}</p>` : ""}${d.carta ? `<details class="carta-env"><summary>Ver a carta enviada</summary><div class="carta-txt">${esc(d.carta)}</div></details>` : ""}${d.obs ? `<p class="note">Obs.: ${esc(d.obs)}</p>` : ""}</article>`; };
   const czm = f.cz ? czMetricas(f.cz) : null;
   return `<div class="pilha">
     <dl class="ficha">
@@ -1448,7 +1453,7 @@ function telaCmFornecedor(k) {
       ${ref.base_link && /^https?:\/\//.test(ref.base_link) ? `<div><dt>Base de disparo</dt><dd><a href="${esc(ref.base_link)}" target="_blank" rel="noopener">Abrir a base</a></dd></div>` : ""}
       <div class="largo"><dt>Produto</dt><dd>${esc(f.produto || "—")}</dd></div>
     </dl>
-    ${state.podeEditar ? `<div class="acoes"><button type="button" class="btn secundario" data-claude="forn:${esc(f.k)}"><i class="ti ti-sparkles" aria-hidden="true"></i>Pedir ao Claude</button><span class="note">Carta nova, follow-up ou revisão de spam, já com os dados deste fornecedor.</span></div>` : ""}
+    ${state.podeEditar ? `<div class="acoes"><button type="button" class="btn secundario" data-claude="forn:${esc(f.k)}"><i class="ti ti-sparkles" aria-hidden="true"></i>Pedir ao Claude</button><span class="note">Carta nova, follow-up${paresAB(f.envios.filter(cmEnviado)).length ? ", comparação do teste A/B" : ""} ou revisão de spam, já com os dados deste fornecedor.</span></div>` : ""}
     ${secao("h-cmr", "ti-chart-bar", "Resultado do e-mail", "Envios com números do BillionMail", cmKpis(tot, null))}
     ${secao("h-cmv", "ti-mail-forward", "Envios", `${f.envios.length} envio(s)`, `<div class="envios">${f.envios.map(envio).join("")}</div>
       ${state.podeEditar ? `<button type="button" class="btn secundario" style="justify-self:start;margin-top:14px" data-ir="cm-novo:${esc(f.k)}"><i class="ti ti-plus" aria-hidden="true"></i>Novo envio deste fornecedor</button>` : ""}`)}
@@ -1502,6 +1507,7 @@ function linhaEnvioClaude(d, comFornecedor) {
   const s = instSomar([d]); const tem = temMetrica(d) && cmEnviado(d);
   const partes = [d.data_disparo ? fmtData(d.data_disparo) : "sem data", ...(comFornecedor ? [String(d.empresa || "").trim(), d.produto || ""] : []), baseNome(d)];
   if (d.assunto) partes.push(`assunto: "${String(d.assunto).trim()}"`);
+  if (d.gancho) partes.push(`gancho: ${d.gancho}`);
   if (num(d.base_limpa) != null) partes.push(`base limpa ${num(d.base_limpa)}`);
   partes.push(tem ? `entregues ${pctTxt(s.entregues, s.env)} · lido ${pctTxt(s.abertos, s.entregues)} · cliques ${pctTxt(s.cliques, s.entregues)}` : d.data_disparo > hojeLocal() ? "programado" : "sem números do BillionMail ainda");
   partes.push(`${num(d.respostas) ?? 0} resposta(s) · ${num(d.orcamentos) ?? 0} orçamento(s)`);
@@ -1538,9 +1544,10 @@ function pedidoFollowup(f, d) {
     `Produto/serviço: ${f.produto || "[preencher]"}`,
     `Disparo: ${d.data_disparo ? fmtData(d.data_disparo) : "sem data"} · ${baseNome(d)}${d.remetente ? " · remetente " + d.remetente : ""}`,
     `Assunto original: ${d.assunto ? `"${String(d.assunto).trim()}"` : "[cole o assunto]"}`,
+    ...(d.gancho ? [`Gancho: ${d.gancho}`] : []),
     `Números: ${tem ? `${s.env} enviados · entregues ${pctTxt(s.entregues, s.env)} · lido ${pctTxt(s.abertos, s.entregues)} · cliques ${pctTxt(s.cliques, s.entregues)}` : "ainda sem os números do BillionMail"} · ${num(d.respostas) ?? 0} resposta(s) · ${num(d.orcamentos) ?? 0} orçamento(s)`, "",
     "CARTA ORIGINAL",
-    "[cole aqui a carta que foi enviada]", "",
+    d.carta || "[cole aqui a carta que foi enviada]", "",
     "O QUE EU PRECISO",
     "- O e-mail de follow-up, curto, com 2 sugestões de assunto.",
     "- Para quem mandar (quem abriu e não respondeu, ou quem não abriu) e quando.",
@@ -1567,26 +1574,95 @@ function pedidoAnalise(lista, mes) {
     "ENVIOS (data · fornecedor · produto · base · assunto · números)",
     ...ord.map((d) => linhaEnvioClaude(d, true)), "",
     "O QUE EU PRECISO",
-    "1. O que funcionou melhor (assuntos, produtos, tipo de base) e o que não funcionou.",
+    "1. O que funcionou melhor (assuntos, ganchos, produtos, tipo de base) e o que não funcionou.",
     "2. Padrões nos envios com mais respostas e orçamentos.",
     "3. Três recomendações práticas para os próximos disparos, incluindo o que testar num A/B.",
     "Considere que os volumes ainda são pequenos e diga quando uma conclusão precisa de mais envios.",
   ].join("\n");
 }
+/* Pares de teste A/B de um fornecedor: cada Base A com a Base B de data mais próxima (só envios já disparados). */
+function paresAB(enviados) {
+  const dia = (d) => Date.parse(d.data_disparo || "") || 0; const usados = new Set(); const bs = enviados.filter((d) => d.base_ab === "B");
+  return enviados.filter((d) => d.base_ab === "A").map((a) => {
+    const b = bs.filter((x) => !usados.has(x)).sort((x, y) => Math.abs(dia(x) - dia(a)) - Math.abs(dia(y) - dia(a)))[0];
+    if (!b) return null; usados.add(b); return [a, b];
+  }).filter(Boolean);
+}
+/* Um envio em bloco, para as comparações: números, assunto, gancho e a carta. */
+function blocoEnvio(titulo, d, comFornecedor, nomeCarta) {
+  const s = instSomar([d]); const tem = temMetrica(d); const resp = num(d.respostas) ?? 0;
+  return [titulo,
+    ...(comFornecedor ? [`Fornecedor: ${String(d.empresa || "").trim()}${d.produto ? " · " + d.produto : ""}`] : []),
+    `Disparo: ${d.data_disparo ? fmtData(d.data_disparo) : "sem data"} · ${baseNome(d)}${num(d.base_limpa) != null ? " · base limpa " + num(d.base_limpa) : ""}${d.remetente ? " · remetente " + d.remetente : ""}`,
+    `Assunto: ${d.assunto ? `"${String(d.assunto).trim()}"` : "[cole o assunto]"}`,
+    `Gancho: ${d.gancho || "não informado"}`,
+    `Números: ${tem ? `${s.env} enviados · entregues ${pctTxt(s.entregues, s.env)} · lido ${pctTxt(s.abertos, s.entregues)} · cliques ${pctTxt(s.cliques, s.entregues)} · ` : "ainda sem os números do BillionMail · "}${resp} resposta(s)${tem ? ` (${pctTxt(resp, s.entregues)} dos entregues)` : ""} · ${num(d.orcamentos) ?? 0} orçamento(s)`,
+    "Carta:", d.carta || `[cole aqui a carta ${nomeCarta}]`];
+}
+/* Diferença do segundo envio em relação ao primeiro, em pontos percentuais. */
+function diferenca(a, b, titulo) {
+  if (!temMetrica(a) || !temMetrica(b)) return [];
+  const sa = instSomar([a]); const sb = instSomar([b]);
+  const pp = (x, y) => { const v = Math.round((x - y) * 10) / 10; return (v > 0 ? "+" : "") + br(v) + " p.p."; };
+  const ra = num(a.respostas) ?? 0; const rb = num(b.respostas) ?? 0; const oa = num(a.orcamentos) ?? 0; const ob = num(b.orcamentos) ?? 0;
+  return [titulo,
+    `lido ${pp(pct(sb.abertos, sb.entregues), pct(sa.abertos, sa.entregues))} · cliques ${pp(pct(sb.cliques, sb.entregues), pct(sa.cliques, sa.entregues))} · respostas ${pp(pct(rb, sb.entregues), pct(ra, sa.entregues))} (${rb} x ${ra}) · orçamentos ${ob} x ${oa}`, ""];
+}
+function pedidoAB(f, a, b) {
+  return [
+    "Compare as duas versões deste teste A/B de cold mail com a skill entregabilidade-cold-mail.", "",
+    `Fornecedor: ${f.empresa || ""}${f.chave ? " · ID " + f.chave : ""}`,
+    `Produto/serviço: ${f.produto || "[preencher]"}`, "",
+    ...blocoEnvio("VERSÃO A", a, false, "da versão A"), "",
+    ...blocoEnvio("VERSÃO B", b, false, "da versão B"), "",
+    ...diferenca(a, b, "DIFERENÇA (versão B em relação à versão A)"),
+    "O QUE EU PRECISO",
+    "1. Qual versão foi melhor, comparando pela taxa de resposta (abertura e cliques ajudam a explicar). Diga se a diferença é grande o bastante para confiar ou se pode ser acaso, pelo tamanho de cada metade.",
+    "2. O que explica o resultado: o assunto (pesa na abertura) e a carta, ou seja, gancho, primeira linha, estrutura, oferta e convite (pesam em cliques e respostas).",
+    "3. Pontos de melhoria: o que uma carta fez melhor que a outra e o que a versão que perdeu tinha de bom.",
+    "4. O que levar para o próximo disparo e qual deve ser o próximo teste A/B.",
+  ].join("\n");
+}
+function pedidoComparar(lista, i, j) {
+  const a = lista[i]; const b = lista[j];
+  if (!a || !b) return "Escolha os dois envios nos campos acima.";
+  if (a === b) return "Escolha dois envios diferentes nos campos acima.";
+  return [
+    "Compare estes dois cold mails com a skill entregabilidade-cold-mail e me diga qual carta teve melhor desempenho e por quê.", "",
+    ...blocoEnvio("ENVIO 1", a, true, "do envio 1"), "",
+    ...blocoEnvio("ENVIO 2", b, true, "do envio 2"), "",
+    ...diferenca(a, b, "DIFERENÇA (envio 2 em relação ao envio 1)"),
+    "O QUE EU PRECISO",
+    "1. Qual envio foi melhor, comparando pela taxa de resposta (abertura e cliques ajudam a explicar). Diga se a diferença é grande o bastante para confiar.",
+    "2. Separe o que é da carta (assunto, gancho, primeira linha, estrutura, convite) do que vem do produto, do fornecedor ou da base, que não são iguais nos dois envios.",
+    "3. Pontos de melhoria: o que a carta com melhor desempenho fez que a outra não fez, e o que dá para reaproveitar em cartas de outros fornecedores.",
+    "4. Recomendações práticas para os próximos disparos.",
+  ].join("\n");
+}
+const rotEnvio = (d, comFornecedor) => `${d.data_disparo ? fmtData(d.data_disparo) : "Sem data"}${comFornecedor ? " · " + esc(String(d.empresa || "").trim()) : ""} · ${esc(baseNome(d))}`;
 let pedidoAtual = null;
 function abrirClaude(ref) {
-  let titulo = "Pedir ao Claude"; let tipos = [];
+  let titulo = "Pedir ao Claude"; let tipos = []; let inicial = null;
   if (ref.startsWith("forn:")) {
     const f = cmFornecedores().find((x) => x.k === ref.slice(5)); if (!f) return;
     const enviados = f.envios.filter(cmEnviado).sort((a, b) => (b.data_disparo || "").localeCompare(a.data_disparo || ""));
     titulo = `Pedir ao Claude · ${f.empresa}`;
     tipos = [{ k: "carta", rot: "Carta nova", ic: "ti-mail-plus", gerar: () => pedidoCarta(f) }];
     if (enviados.length) tipos.push({ k: "followup", rot: "Follow-up", ic: "ti-mail-forward", envios: enviados, gerar: (i = 0) => pedidoFollowup(f, enviados[i] || enviados[0]) });
+    const pares = paresAB(enviados);
+    if (pares.length) tipos.push({ k: "ab", rot: "Comparar A/B", ic: "ti-arrows-diff", rotSel: "Teste", opcoes: pares.map(([a, b]) => `Base A de ${a.data_disparo ? fmtData(a.data_disparo) : "sem data"} × Base B de ${b.data_disparo ? fmtData(b.data_disparo) : "sem data"}`), gerar: (i = 0) => pedidoAB(f, ...(pares[i] || pares[0])) });
     tipos.push({ k: "spam", rot: "Revisar risco de spam", ic: "ti-shield-check", gerar: () => pedidoSpam(f) });
-  } else if (ref === "cm-analise") {
+  } else if (ref === "cm-analise" || ref === "cm-comparar") {
     const mes = state.cmMes; const lista = state.cm.filter((d) => !mes || (d.data_disparo || "").startsWith(mes));
-    titulo = "Pedir ao Claude · análise dos resultados";
+    titulo = "Pedir ao Claude · resultados do Cold mail";
     tipos = [{ k: "analise", rot: mes ? `Análise de ${nomeMes(mes)}` : "Análise de todos os meses", ic: "ti-chart-dots", gerar: () => pedidoAnalise(lista, mes) }];
+    const env = state.cm.filter(cmEnviado).sort((a, b) => (b.data_disparo || "").localeCompare(a.data_disparo || ""));
+    const forn = (d) => normChave(d.chave) || String(d.empresa || "").trim().toLowerCase();
+    /* Começa pelos dois envios mais recentes que já têm números, de fornecedores diferentes. */
+    const comNum = env.map((d, i) => (temMetrica(d) ? i : -1)).filter((i) => i >= 0);
+    const p1 = comNum.length ? comNum[0] : 0; const p2 = comNum.find((i) => forn(env[i]) !== forn(env[p1])) ?? env.findIndex((d, i) => i !== p1);
+    if (env.length > 1) tipos.push({ k: "comparar", rot: "Comparar envios", ic: "ti-arrows-diff", duplo: true, padrao1: p1, padrao2: p2, opcoes: env.map((d) => rotEnvio(d, true) + (temMetrica(d) ? "" : " · sem números")), gerar: (i = 0, j = 1) => pedidoComparar(env, i, j) });
+    if (ref === "cm-comparar") inicial = "comparar";
   } else if (ref === "form") {
     const v = (k) => ($("c_" + k)?.value ?? "").trim();
     const chave = normChave(v("chave")); const base = chave ? cmFornecedores().find((x) => x.k === chave) : null;
@@ -1595,7 +1671,7 @@ function abrirClaude(ref) {
     tipos = [{ k: "carta", rot: "Carta", ic: "ti-mail-plus", gerar: () => pedidoCarta(f) }];
   }
   if (!tipos.length) return;
-  pedidoAtual = { tipos, atual: tipos[0].k, envio: 0 };
+  pedidoAtual = { tipos, atual: tipos.some((x) => x.k === inicial) ? inicial : tipos[0].k, envio: 0, envio2: null };
   let dlg = $("claudeDlg");
   if (!dlg) { dlg = document.createElement("dialog"); dlg.id = "claudeDlg"; dlg.className = "dlg"; document.body.appendChild(dlg); }
   dlg.innerHTML = `<div class="dlg-box">
@@ -1613,8 +1689,11 @@ function abrirClaude(ref) {
 function preencherClaude() {
   const tp = pedidoAtual.tipos.find((x) => x.k === pedidoAtual.atual);
   const box = $("claudeEnvioBox");
-  if (box) box.innerHTML = tp.envios && tp.envios.length > 1 ? `<label class="campo" for="claudeEnvio">Envio<select id="claudeEnvio">${tp.envios.map((d, i) => `<option value="${i}"${i === pedidoAtual.envio ? " selected" : ""}>${d.data_disparo ? fmtData(d.data_disparo) : "Sem data"} · ${esc(baseNome(d))}${d.assunto ? " · " + esc(String(d.assunto).trim()) : ""}</option>`).join("")}</select></label>` : "";
-  $("claudeTxt").value = tp.gerar(pedidoAtual.envio);
+  const ops = tp.opcoes || (tp.envios || []).map((d) => `${rotEnvio(d)}${d.assunto ? " · " + esc(String(d.assunto).trim()) : ""}`);
+  const sel = (id, rot, atual) => `<label class="campo" for="${id}">${rot}<select id="${id}">${ops.map((x, i) => `<option value="${i}"${i === atual ? " selected" : ""}>${x}</option>`).join("")}</select></label>`;
+  if (tp.duplo && pedidoAtual.envio2 == null) { pedidoAtual.envio = tp.padrao1; pedidoAtual.envio2 = tp.padrao2; }
+  if (box) box.innerHTML = tp.duplo ? `<div class="dlg-sel">${sel("claudeEnvio", "Envio 1", pedidoAtual.envio)}${sel("claudeEnvio2", "Envio 2", pedidoAtual.envio2)}</div>` : ops.length > 1 ? sel("claudeEnvio", tp.rotSel || "Envio", pedidoAtual.envio) : "";
+  $("claudeTxt").value = tp.gerar(pedidoAtual.envio, pedidoAtual.envio2);
   document.querySelectorAll("[data-claude-tipo]").forEach((b) => b.setAttribute("aria-pressed", b.dataset.claudeTipo === pedidoAtual.atual ? "true" : "false"));
   const m = $("claudeMsg"); if (m) m.textContent = "";
 }
@@ -1625,6 +1704,10 @@ async function copiarClaude(abrir) {
   if (m) m.textContent = ok ? (abrir ? "Copiado. No Claude, cole com Ctrl+V." : "Copiado.") : "Não consegui copiar: selecione o texto e copie com Ctrl+C.";
   if (ok && abrir) window.open("https://claude.ai/new", "_blank", "noopener");
 }
+const opcoesGancho = (sel) => {
+  const todos = GANCHOS.flatMap(([, g]) => g); const extra = sel && !todos.includes(sel) ? `<option selected>${esc(sel)}</option>` : "";
+  return `<option value="">Não informado</option>${extra}${GANCHOS.map(([fam, g]) => `<optgroup label="${esc(fam)}">${g.map((x) => `<option${x === sel ? " selected" : ""}>${esc(x)}</option>`).join("")}</optgroup>`).join("")}`;
+};
 function telaCmForm(id, chavePre) {
   const novo = !id;
   const base = chavePre ? cmFornecedores().find((x) => x.k === chavePre) : null;
@@ -1652,6 +1735,10 @@ function telaCmForm(id, chavePre) {
       ${f("base_link", "Base de disparo (link)", "text", d.base_link)}
       ${f("tamanho_base", "Tamanho da base", "number", d.tamanho_base, ' min="0" step="1" inputmode="numeric"')}
       ${f("base_limpa", "Base limpa", "number", d.base_limpa, ' min="0" step="1" inputmode="numeric"')}
+    </div></fieldset>
+    <fieldset><legend>Carta</legend><p class="note" style="margin:0">Guarde o gancho e a carta como foram para o BillionMail. O painel usa nas comparações, no follow-up e na análise.</p><div class="campos">
+      <label class="campo" for="c_gancho">Gancho<select id="c_gancho"${dis}>${opcoesGancho(d.gancho)}</select></label>
+      <label class="campo largo" for="c_carta">Carta enviada<textarea id="c_carta" rows="8" placeholder="Cole aqui a carta, da saudação à assinatura"${dis}>${esc(d.carta || "")}</textarea></label>
     </div></fieldset>
     <fieldset><legend>BillionMail</legend><p class="note" style="margin:0">Copie da tela de Analytics: os percentuais como aparecem (aceita vírgula). Se deixar "Enviados" em branco, o painel usa a base limpa.</p><div class="campos">
       ${f("enviados", "Enviados (Success)", "number", bm.enviados, ' min="0" step="1" inputmode="numeric"')}
@@ -1687,7 +1774,7 @@ async function salvarCm(form) {
   const dados = {
     frente: "coldmail", empresa: v("empresa"), chave: v("chave"), produto: v("produto"), solicitante: v("solicitante"),
     data_solicitacao: v("data_solicitacao"), data_disparo: v("data_disparo"), base_ab: v("base_ab") || "Inteira",
-    remetente: v("remetente"), assunto: v("assunto"), base_link: v("base_link"), tamanho_base: n("tamanho_base"), base_limpa: n("base_limpa"),
+    remetente: v("remetente"), assunto: v("assunto"), gancho: v("gancho"), carta: v("carta"), base_link: v("base_link"), tamanho_base: n("tamanho_base"), base_limpa: n("base_limpa"),
     bm: { enviados: n("enviados") ?? (metricas ? n("base_limpa") : null), delivered_pct: p("delivered_pct"), opened_pct: p("opened_pct"), clicked_pct: p("clicked_pct"), bounced_pct: p("bounced_pct") },
     respostas: n("respostas"), orcamentos: nOrc, obs: v("obs"), atualizado_em: agora,
   };
@@ -2351,7 +2438,7 @@ state.vista = lerVista();
 /* ---------- eventos ---------- */
 document.addEventListener("click", (ev) => {
   const cla = ev.target.closest("[data-claude]"); if (cla) return abrirClaude(cla.dataset.claude);
-  const clt = ev.target.closest("[data-claude-tipo]"); if (clt) { pedidoAtual.atual = clt.dataset.claudeTipo; pedidoAtual.envio = 0; return preencherClaude(); }
+  const clt = ev.target.closest("[data-claude-tipo]"); if (clt) { pedidoAtual.atual = clt.dataset.claudeTipo; pedidoAtual.envio = 0; pedidoAtual.envio2 = null; return preencherClaude(); }
   const clc = ev.target.closest("[data-claude-copiar]"); if (clc) return copiarClaude(clc.dataset.claudeCopiar === "abrir");
   if (ev.target.closest("[data-claude-fechar]")) return $("claudeDlg")?.close();
   const oir = ev.target.closest("[data-orc-ir]");
@@ -2453,6 +2540,7 @@ document.addEventListener("drop", (ev) => {
 document.addEventListener("change", (ev) => {
   const el = ev.target;
   if (el.id === "claudeEnvio") { pedidoAtual.envio = +el.value || 0; return preencherClaude(); }
+  if (el.id === "claudeEnvio2") { pedidoAtual.envio2 = +el.value || 0; return preencherClaude(); }
   if (el.id === "z_arquivo") { const f = el.files?.[0]; el.value = ""; return czLerArquivo(f); }
   if (el.id === "z_folha" && state.czUp?.wb) { state.czUp.folha = el.value; czCarregarFolha(); const b = $("czPrevia"); if (b) b.innerHTML = czPreviaHtml(); return; }
   if (el.dataset.czmap && state.czUp?.mapa) { state.czUp.mapa[el.dataset.czmap] = el.value; return czRenderResumo(); }

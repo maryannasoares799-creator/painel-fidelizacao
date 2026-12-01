@@ -557,6 +557,12 @@ td.nowrap { white-space: nowrap; }
 .dlg-tipos .btn[aria-pressed="true"] { background: var(--primaria); border-color: var(--primaria); color: #fff; }
 #claudeTxt { width: 100%; min-height: 300px; resize: vertical; font: 12.5px/1.55 var(--mono); }
 .dlg .note i { color: var(--muted); }
+.dlg-sel { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+@media (max-width: 640px) { .dlg-sel { grid-template-columns: 1fr; } }
+.acoes-cab { display: flex; flex-wrap: wrap; gap: 8px; }
+.carta-env { font-size: 13px; color: var(--ink-2); }
+.carta-env summary { cursor: pointer; color: var(--primaria); font-weight: 600; width: fit-content; }
+.carta-txt { white-space: pre-wrap; margin-top: 8px; padding: 12px 14px; background: var(--surface-2); border: 1px solid var(--line); border-radius: 10px; line-height: 1.55; }
 .orc-tabela :is(td, th) { padding: 8px 10px; }
 .orc-tabela th { white-space: normal; vertical-align: bottom; }
 .orc-tabela td:is(.c-data, .c-id_orcamento, .c-email, .c-telefone, .c-regiao, .c-perfil) { white-space: nowrap; }
