@@ -6,10 +6,27 @@ const GANCHOS = [["Histórico na plataforma", ["Cotação anterior", "Cotação 
   ["Contexto do lead", ["Segmento e região", "Época do ano", "Norma ou exigência"]],
   ["Problema do comprador", ["Fornecedor perto", "Quantidade flexível", "Demanda pontual", "Segundo fornecedor", "Reposição sem parar"]],
   ["Formato", ["Pergunta direta"]]];
+const GANCHO_SOBRE = {
+  "Cotação anterior": "Lembra o produto que o lead já cotou na plataforma.",
+  "Cotação recente": "Fala da cotação feita nos últimos 30 dias.",
+  "Recompra": "Produto de reposição que a empresa compra de tempos em tempos.",
+  "Voltou a cotar": "Empresa parada há mais de um ano que voltou a cotar.",
+  "Pouco retorno": "Cotação que recebeu pouca ou nenhuma resposta de fornecedores.",
+  "Segmento e região": "O que o segmento do lead costuma consumir.",
+  "Época do ano": "Uma época forte do segmento, antes de ela chegar.",
+  "Norma ou exigência": "Licença, laudo ou adequação que o produto resolve.",
+  "Fornecedor perto": "Fornecedor próximo, quando frete ou distância pesam.",
+  "Quantidade flexível": "Atende pedidos pequenos ou variados.",
+  "Demanda pontual": "Locação ou serviço eventual, para a necessidade que aparece e some.",
+  "Segundo fornecedor": "Uma segunda opção para um insumo que a empresa já compra.",
+  "Reposição sem parar": "Peças e manutenção cuja falta para a operação.",
+  "Pergunta direta": "Carta curta que vai direto a uma pergunta.",
+};
+const familiaDe = (g) => (GANCHOS.find(([, l]) => l.includes(g)) || ["Outro"])[0];
 const state = {
   pastas: [], estrategia: null, disparos: [], leads: [], bases: {}, inst: [], cm: [], cz: [], czLeads: [], carregado: {}, czSel: new Set(), fidSel: new Set(),
   downloads: null, leadsOk: false, czOk: false, orcs: [], orcOk: false, orcErro: false, podeEditar: true, rota: { tipo: "inicio" }, vista: "caixas",
-  busca: "", canal: "", status: "", envio: "", leadsAberto: false, instMes: "", geralMes: "", cmMes: "", czMes: "", fidMes: "", cmBusca: "", czBuscaLista: "", instBusca: "",
+  busca: "", canal: "", status: "", envio: "", leadsAberto: false, instMes: "", geralMes: "", cmMes: "", czMes: "", gMes: "", gFrente: "", editMeta: false, fidMes: "", cmBusca: "", czBuscaLista: "", instBusca: "",
 };
 let db = null; let iniciado = false;
 const $ = (id) => document.getElementById(id);
@@ -114,11 +131,11 @@ function somar(lista) {
 function metricasPasta(p) { return somar(state.disparos.filter((d) => d.pasta === p.id).map((d) => metricasDisparo(d).geral)); }
 
 /* ---------- navegação ---------- */
-const FRENTE = (r) => (r.tipo === "geral" ? "geral" : r.tipo === "estrategia" ? "estrategia" : ["coldmail", "cmf", "cm", "cm-novo"].includes(r.tipo) ? "coldmail" : ["institucional", "inst", "inst-novo"].includes(r.tipo) ? "institucional" : ["coldzap", "czd", "cz-nova", "cz-editar"].includes(r.tipo) ? "coldzap" : "fidelizacao");
+const FRENTE = (r) => (r.tipo === "geral" ? "geral" : r.tipo === "estrategia" ? "estrategia" : r.tipo === "ganchos" ? "ganchos" : ["coldmail", "cmf", "cm", "cm-novo"].includes(r.tipo) ? "coldmail" : ["institucional", "inst", "inst-novo"].includes(r.tipo) ? "institucional" : ["coldzap", "czd", "cz-nova", "cz-editar"].includes(r.tipo) ? "coldzap" : "fidelizacao");
 function hashDe(r) {
   if (r.tipo === "geral") return "";
   if (r.tipo === "inicio") return "fidelizacao";
-  if (r.tipo === "institucional" || r.tipo === "coldzap" || r.tipo === "estrategia") return r.tipo;
+  if (r.tipo === "institucional" || r.tipo === "coldzap" || r.tipo === "estrategia" || r.tipo === "ganchos") return r.tipo;
   if (r.tipo === "inst-novo") return "institucional-novo";
   if (r.tipo === "coldmail") return "coldmail";
   if (r.tipo === "cm-novo") return "coldmail-novo";
@@ -157,6 +174,7 @@ function rotaDoHash() {
   if (h === "institucional-novo") return { tipo: "inst-novo" };
   if (h === "coldmail") return { tipo: "coldmail" };
   if (h === "coldmail-novo") return { tipo: "cm-novo" };
+  if (h === "ganchos") return { tipo: "ganchos" };
   if (h.startsWith("cmf-")) return { tipo: "cmf", id: h.slice(4) };
   if (h.startsWith("cm-")) return { tipo: "cm", id: h };
   if (h === "coldzap") return { tipo: "coldzap" };
@@ -182,12 +200,13 @@ function abas() {
   $("abas").innerHTML = `<div class="menu-rotulo">Painel</div>` + [
     ["geral", "geral", "ti-layout-dashboard", "Visão geral"],
     ["estrategia", "estrategia", "ti-route", "Estratégia"],
+    ["ganchos", "ganchos", "ti-fish-hook", "Ganchos"],
   ].map((x) => grupo(item(x))).join("") + `<div class="menu-rotulo">Frentes</div>`
     + grupo(item(["fidelizacao", "inicio", "ti-refresh", "Reativação", state.disparos.length]) + sub("produto") + sub("necessidade")) + [
     ["institucional", "institucional", "ti-building", "Institucional", state.inst.length],
-    ["coldmail", "coldmail", "ti-mail-forward", "Cold mail", cmFornecedores().length],
-    ["coldzap", "coldzap", "ti-brand-whatsapp", "ColdZap", state.cz.length],
-  ].map((x) => grupo(item(x))).join("");
+  ].map((x) => grupo(item(x))).join("")
+    + grupo(item(["coldmail", "coldmail", "ti-mail-forward", "Cold mail", cmFornecedores().length]))
+    + grupo(item(["coldzap", "coldzap", "ti-brand-whatsapp", "ColdZap", state.cz.length]));
 }
 function crumbs() {
   const c = $("crumbs"); const r = state.rota; const sep = `<i class="ti ti-chevron-right" aria-hidden="true"></i>`;
@@ -476,6 +495,8 @@ function telaFidForm(id, visaoPre) {
       ${f("tamanho_base", "Tamanho da base", "number", d.tamanho_base, nI)}
       ${f("base_limpa_email", "Base limpa (e-mails)", "number", d.base_limpa_email, nI)}
       ${f("carta", "Carta ou assunto do e-mail", "text", d.carta, "", " largo")}
+      <label class="campo" for="f_gancho">Gancho<select id="f_gancho"${dis}>${opcoesGancho(d.gancho)}</select></label>
+      <label class="campo largo" for="f_carta_texto">Texto da carta (opcional)<textarea id="f_carta_texto" rows="6" placeholder="Cole a carta como foi para o BillionMail, para ela entrar no estudo dos Ganchos"${dis}>${esc(d.carta_texto || "")}</textarea></label>
       <label class="campo largo" for="f_obs">Observação<textarea id="f_obs" rows="2"${dis}>${esc(d.obs || "")}</textarea></label>
     </div></fieldset>
     <fieldset><legend>E-mail · BillionMail</legend><p class="note" style="margin:0">Copie da tela de Analytics: o Success em quantidade e os percentuais como aparecem (aceita vírgula). Se o e-mail ainda não saiu, deixe em branco.</p><div class="campos">
@@ -512,7 +533,7 @@ async function salvarFid(form) {
   const agora = new Date().toISOString();
   const dados = {
     manual: true, visao, pasta: v("pasta"), segmento: visao === "necessidade" ? v("segmento") : "", nome: v("nome"), data: v("data"),
-    remetente: v("remetente"), carta: v("carta"), obs: v("obs"), tamanho_base: n("tamanho_base"), base_limpa_email: n("base_limpa_email"),
+    remetente: v("remetente"), carta: v("carta"), gancho: v("gancho"), carta_texto: v("carta_texto"), obs: v("obs"), tamanho_base: n("tamanho_base"), base_limpa_email: n("base_limpa_email"),
     bm: { enviados: n("enviados"), delivered_pct: pc("delivered_pct"), opened_pct: pc("opened_pct"), clicked_pct: pc("clicked_pct"), bounced_pct: pc("bounced_pct") },
     retorno: {
       email: { respostas: n("e_respostas"), interessados: n("e_interessados"), pedidos: n("e_pedidos"), sairam: n("e_sairam") },
@@ -754,6 +775,10 @@ function telaInstForm(id) {
       ${f("tamanho_base", "Tamanho da base", "number", d.tamanho_base, ' min="0" step="1" inputmode="numeric"')}
       ${f("base_limpa", "Base limpa", "number", d.base_limpa, ' min="0" step="1" inputmode="numeric"')}
     </div></fieldset>
+    <fieldset><legend>Carta</legend><p class="note" style="margin:0">Guarde o gancho e a carta como foram para o BillionMail. Eles entram no estudo dos Ganchos.</p><div class="campos">
+      <label class="campo" for="i_gancho">Gancho<select id="i_gancho"${dis}>${opcoesGancho(d.gancho)}</select></label>
+      <label class="campo largo" for="i_carta">Carta enviada<textarea id="i_carta" rows="8" placeholder="Cole aqui a carta, da saudação à assinatura"${dis}>${esc(d.carta || "")}</textarea></label>
+    </div></fieldset>
     <fieldset><legend>BillionMail</legend><p class="note" style="margin:0">Copie da tela de Analytics: o Success em quantidade e os percentuais como aparecem (aceita vírgula).</p><div class="campos">
       ${f("enviados", "Enviados (Success)", "number", bm.enviados, ' min="0" step="1" inputmode="numeric"')}
       ${f("delivered_pct", "Delivered %", "text", bm.delivered_pct != null ? br(bm.delivered_pct) : "", ' inputmode="decimal" placeholder="ex.: 98,5"')}
@@ -785,7 +810,7 @@ async function salvarInst(form) {
   const agora = new Date().toISOString();
   const dados = {
     segmento: v("segmento"), solicitante: v("solicitante"), data_solicitacao: v("data_solicitacao"), data_disparo: v("data_disparo"),
-    base_ab: v("base_ab") || "Inteira", remetente: v("remetente"), assunto: v("assunto"), base_link: v("base_link"),
+    base_ab: v("base_ab") || "Inteira", remetente: v("remetente"), assunto: v("assunto"), gancho: v("gancho"), carta: v("carta"), base_link: v("base_link"),
     tamanho_base: n("tamanho_base"), base_limpa: n("base_limpa"),
     bm: { enviados: n("enviados"), delivered_pct: p("delivered_pct"), opened_pct: p("opened_pct"), clicked_pct: p("clicked_pct"), bounced_pct: p("bounced_pct") },
     respostas: n("respostas"), orcamentos: n("orcamentos"), obs: v("obs"), atualizado_em: agora,
@@ -887,7 +912,7 @@ function telaColdzap() {
   return `<div class="pilha">
     ${czPodeCriar() ? `<div class="acoes"><button type="button" class="btn" data-ir="cz-nova"><i class="ti ti-plus" aria-hidden="true"></i>Nova lista</button><span class="note">Suba a planilha com os leads do WhatsApp e o painel monta a lista.</span></div>` : ""}
     ${ds.length ? periodoSel("czMes", mes, mesesDe(ds.map((d) => d.data)), "Mostra só as listas com data no mês escolhido. A base de cada lista são os leads separados para o WhatsApp. A lista por fornecedor continua com todas.") : ""}
-    ${secao("h-zt", "ti-chart-bar", mes ? "Listas do período" : "Todas as listas", `${mes ? nomeMes(mes) + " · " : ""}${dsMes.length} lista(s) de WhatsApp`, czKpis(tot, extra))}
+    ${secao("h-zt", "ti-chart-bar", mes ? "Listas do período" : "Todas as listas", `${mes ? nomeMes(mes) + " · " : ""}${dsMes.length} lista(s) de WhatsApp`, czKpis(tot, extra), state.podeEditar && dsMes.length ? `<button type="button" class="btn secundario" data-claude="cz-analise"><i class="ti ti-sparkles" aria-hidden="true"></i>Analisar com IA</button>` : "")}
     <div class="grade-2">
       ${painel("h-zf", "ti-filter", "Funil do ColdZap", mes ? nomeMes(mes) : "Todas as listas", funil(czEtapas(tot), "var(--f-cz)"))}
       ${painel("h-zp", "ti-progress-check", "Andamento dos envios", `${tot.enviados + tot.nao_existe} de ${tot.total} tratados`, `<div class="cz" style="display:grid;gap:14px">${dsMes.map((d) => { const m = czMetricas(d);
@@ -912,6 +937,7 @@ function telaCzDisparo(id) {
       ${d.base ? `<div><dt>Base</dt><dd>${esc(d.base)}</dd></div>` : ""}
       ${d.solicitante ? `<div><dt>Solicitante</dt><dd>${esc(d.solicitante)}</dd></div>` : ""}
     </dl>
+    ${state.podeEditar ? `<div class="acoes"><button type="button" class="btn secundario" data-claude="cz:${esc(d.id)}"><i class="ti ti-sparkles" aria-hidden="true"></i>Pedir à IA</button><span class="note">Mensagem nova de WhatsApp ou análise desta lista, já com os dados dela.</span></div>` : ""}
     ${czPodeCriar() || (state.downloads && window.XLSX && state.czOk) ? `<div class="acoes">${czPodeCriar() ? `<button type="button" class="btn secundario" data-ir="cz-editar:${esc(d.id)}"><i class="ti ti-pencil" aria-hidden="true"></i>Editar lista ou acrescentar leads</button>` : ""}${state.downloads && window.XLSX && state.czOk ? `<button type="button" class="btn secundario" data-czbaixar="${esc(d.id)}"><i class="ti ti-file-spreadsheet" aria-hidden="true"></i>Baixar lista em Excel</button>${ajuda("A planilha traz o link de cada conversa e as marcações feitas aqui.")}<span class="note" id="czMsg"></span>` : ""}</div>` : ""}
     ${secao("h-zr", "ti-chart-bar", "Resultado", "", czKpis(m))}
     <div class="grade-2 cz">
@@ -1315,6 +1341,91 @@ function cmSituacao(d) {
   if (!temMetrica(d)) return { k: "sem_metricas", chip: `<span class="chip neutro">E-mail enviado em ${fmtData(d.data_disparo)} · sem métricas</span>` };
   return { k: "ok", chip: `<span class="chip ok">E-mail enviado em ${fmtData(d.data_disparo)}</span>` };
 }
+const cmK = (d) => normChave(d.chave) || "sem-id:" + String(d.empresa || "").trim().toLowerCase();
+/* Dias úteis (segunda a sexta) depois de uma data AAAA-MM-DD. Feriados não entram na conta. */
+function diasUteis(iso, n) {
+  if (!iso) return ""; const [y, m, d] = iso.split("-").map(Number); const dt = new Date(y, m - 1, d);
+  let falta = n; while (falta > 0) { dt.setDate(dt.getDate() + 1); const s = dt.getDay(); if (s !== 0 && s !== 6) falta--; }
+  return `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, "0")}-${String(dt.getDate()).padStart(2, "0")}`;
+}
+const bounceAlto = (d) => (num(d.bm?.bounced_pct) ?? 0) > 5;
+/* Saúde do envio pelas faixas do time: bounce sobre os enviados e leitura sobre os entregues. */
+function saudeEnvio(d) {
+  if (!temMetrica(d)) return [];
+  const a = []; const b = num(d.bm?.bounced_pct); const s = instSomar([d]);
+  if (b != null && b > 5) a.push({ nivel: "bad", t: `Bounce de ${br(b)}%: base suja. Limpe a base antes do próximo disparo.` });
+  else if (b != null && b >= 2) a.push({ nivel: "atencao", t: `Bounce de ${br(b)}%: atenção, o ideal é ficar abaixo de 2%.` });
+  if (num(d.bm?.opened_pct) != null && s.entregues && pct(s.abertos, s.entregues) < 20) a.push({ nivel: "atencao", t: `Leitura de ${br(pct(s.abertos, s.entregues))}%: abaixo de 20% costuma indicar caixa de spam ou assunto fraco.` });
+  return a;
+}
+const saudeHtml = (d) => saudeEnvio(d).map((a) => `<p class="saude ${a.nivel}"><i class="ti ti-alert-triangle" aria-hidden="true"></i>${esc(a.t)}</p>`).join("");
+
+/* ---------- Ganchos: estudo das formas de abordagem das cartas, em todas as frentes de e-mail ----------
+   Junta os envios do Cold mail, da Reativação (por produto e por segmento) e do Institucional que já têm números do BillionMail,
+   num formato só. A comparação justa é pela taxa de resposta (sobre os entregues); a leitura mostra a força do assunto e os cliques
+   e respostas, a força da carta. A base de comparação é a média dos envios do filtro escolhido. Só o e-mail entra (o WhatsApp não). */
+const FRENTE_GANCHO = { coldmail: "Cold mail", produto: "Reativação por produto", necessidade: "Reativação por segmento", institucional: "Institucional" };
+function enviosEstudo() {
+  const hj = hojeLocal(); const out = [];
+  const nums = (d) => { const c = instCalc(d); return { env: c.env, ent: c.entregues, abertos: c.abertos, cliques: c.cliques, resp: c.respostas, orc: c.orcamentos }; };
+  state.cm.filter((d) => cmEnviado(d) && temMetrica(d)).forEach((d) => out.push({ f: "coldmail", nome: String(d.empresa || "").trim(), sub: baseNome(d), data: d.data_disparo,
+    gancho: d.gancho || "", assunto: d.assunto || "", carta: d.carta || "", ...nums(d), ir: `cmf:${cmK(d)}`, editar: `cm:${d.id}` }));
+  state.inst.filter((d) => d.data_disparo && d.data_disparo <= hj && temMetrica(d)).forEach((d) => out.push({ f: "institucional", nome: d.segmento || "Institucional", sub: baseNome(d), data: d.data_disparo,
+    gancho: d.gancho || "", assunto: d.assunto || "", carta: d.carta || "", ...nums(d), ir: `inst:${d.id}`, editar: `inst:${d.id}` }));
+  state.disparos.filter((d) => dataEnvio(d) && temMetrica(d)).forEach((d) => { const em = metricasDisparo(d).email; const pa = state.pastas.find((x) => x.id === d.pasta);
+    out.push({ f: visaoDe(d), nome: `${pa ? pa.nome + " · " : ""}${d.nome || ""}`, sub: d.segmento || "", data: String(dataEnvio(d)).slice(0, 10),
+      gancho: d.gancho || "", assunto: d.carta || "", carta: d.carta_texto || "", ...nums(d), resp: em.respostas || 0, orc: em.pedidos || 0, ir: `disparo:${d.id}`, editar: d.manual ? `fid-editar:${d.id}` : "" }); });
+  return out.sort((a, b) => String(b.data).localeCompare(String(a.data)));
+}
+function ganchoNums(lista) {
+  const s = { env: 0, ent: 0, abertos: 0, cliques: 0, resp: 0, orc: 0 }; lista.forEach((e) => Object.keys(s).forEach((k) => (s[k] += e[k] || 0)));
+  return { n: lista.length, frentes: [...new Set(lista.map((e) => FRENTE_GANCHO[e.f]))], env: s.env, ent: s.ent, lido: pct(s.abertos, s.ent), cli: pct(s.cliques, s.ent), resp: pct(s.resp, s.ent), nResp: s.resp, orc: s.orc, lista };
+}
+function leituraGancho(x, m) {
+  const pp = (a, b) => Math.round((a - b) * 10) / 10; const dl = pp(x.lido, m.lido); const dc = pp(x.cli, m.cli); const dr = pp(x.resp, m.resp);
+  const out = [];
+  out.push(x.nResp ? `<b>Resposta:</b> ${br(x.resp)}% dos entregues (${x.nResp}), ${dr > 0 ? `${br(dr)} p.p. acima da média` : dr < 0 ? `${br(-dr)} p.p. abaixo da média` : "igual à média"}.` : "<b>Resposta:</b> nenhuma resposta ainda nos envios com este gancho.");
+  out.push(`<b>Assunto (leitura):</b> ${br(x.lido)}%, ${dl >= 3 ? `${br(dl)} p.p. acima da média: o assunto chamou atenção.` : dl <= -3 ? `${br(-dl)} p.p. abaixo da média: vale testar outro assunto com este gancho.` : "perto da média."}`);
+  out.push(`<b>Carta (cliques):</b> ${br(x.cli)}%, ${dc >= 1 ? `${br(dc)} p.p. acima da média: a carta levou mais gente a agir.` : dc <= -1 ? `${br(-dc)} p.p. abaixo da média: a carta convenceu menos.` : "perto da média."}`);
+  if (dl >= 3 && dr <= 0) out.push("Leram mais, mas não responderam mais: o assunto atrai; a carta precisa de uma pergunta ou de um convite mais forte.");
+  if (dl <= -3 && dr > 0) out.push("Menos gente leu, mas quem leu respondeu mais: a carta funciona; um assunto melhor pode multiplicar o resultado.");
+  if (x.n < 3 || x.nResp < 5) out.push(`<span class="note">Pouco volume (${x.n} envio(s), ${x.env} e-mails, ${x.nResp} resposta(s)): trate como pista, não como conclusão.</span>`);
+  return out;
+}
+function cardGancho(x, i, total, media) {
+  const ln = (e) => `lido ${pctTxt(e.abertos, e.ent)} · cliques ${pctTxt(e.cliques, e.ent)} · ${e.resp} resposta(s) · ${e.orc} orçamento(s)`;
+  return `<details class="gancho-card"${i === 0 ? " open" : ""}>
+    <summary><span class="g-pos">${i + 1}º</span><span class="g-nome"><b>${esc(x.g)}</b><small>${esc(familiaDe(x.g))} · ${x.n} envio(s) · ${esc(x.frentes.join(", "))}</small></span>
+      <span class="g-nums"><span><b>${br(x.resp)}%</b>resposta</span><span><b>${br(x.cli)}%</b>cliques</span><span><b>${br(x.lido)}%</b>leitura</span><span><b>${x.orc}</b>orçamentos</span></span>
+      ${i === 0 && total > 1 ? `<span class="chip ok">Melhor desempenho</span>` : ""}</summary>
+    <div class="g-corpo"><ul class="g-leitura">${leituraGancho(x, media).map((s) => `<li>${s}</li>`).join("")}</ul>
+      <div class="g-envios"><b>Envios com este gancho</b>${x.lista.map((e) => `<div class="g-envio"><div><span class="tag g-frente ${e.f}">${FRENTE_GANCHO[e.f]}</span> <button type="button" class="linkbtn" data-ir="${esc(e.ir)}">${esc(e.nome)}</button> <span class="note">${fmtData(e.data)}${e.sub ? " · " + esc(e.sub) : ""}${e.assunto ? ` · “${esc(String(e.assunto).trim())}”` : ""}</span></div>
+        <span class="note">${ln(e)}</span>${e.carta ? `<details class="carta-env"><summary>Ver a carta</summary><div class="carta-txt">${esc(e.carta)}</div></details>` : ""}</div>`).join("")}</div></div></details>`;
+}
+const ganchosDoPeriodo = () => { const mes = state.gMes; const fr = state.gFrente; return enviosEstudo().filter((e) => (!mes || String(e.data).startsWith(mes)) && (!fr || e.f === fr)); };
+function telaGanchos() {
+  cab("Ganchos", "Estudo das formas de abordagem das cartas, em todas as frentes de e-mail: qual gancho traz mais resposta e o que diferenciou cada um.");
+  if (!state.carregado.inst || !state.carregado.disparos) return carregando();
+  const todos = enviosEstudo(); const ds = ganchosDoPeriodo();
+  const com = ds.filter((e) => e.gancho); const sem = ds.filter((e) => !e.gancho && e.editar); const media = ganchoNums(ds);
+  const grupos = [...new Set(com.map((e) => e.gancho))].map((g) => ({ g, ...ganchoNums(com.filter((e) => e.gancho === g)) }))
+    .sort((a, b) => b.resp - a.resp || b.cli - a.cli || b.lido - a.lido);
+  const usados = new Set(todos.map((e) => e.gancho).filter(Boolean));
+  const naoTestados = GANCHOS.flatMap(([, l]) => l).filter((g) => !usados.has(g));
+  const frentes = Object.entries(FRENTE_GANCHO).filter(([k]) => todos.some((e) => e.f === k));
+  return `<div class="pilha">
+    <div class="acoes periodo g-filtros">
+      ${todos.length ? `<label for="gMes" class="note" style="display:flex;gap:8px;align-items:center"><i class="ti ti-calendar-month" aria-hidden="true" style="font-size:17px"></i>Período <select id="gMes"><option value="">Todos os meses</option>${mesesDe(todos.map((e) => e.data)).map((m) => `<option value="${m}"${state.gMes === m ? " selected" : ""}>${nomeMes(m)}</option>`).join("")}</select></label>` : ""}
+      <label for="gFrente" class="note" style="display:flex;gap:8px;align-items:center"><i class="ti ti-layout-columns" aria-hidden="true" style="font-size:17px"></i>Frente <select id="gFrente"><option value="">Todas as frentes</option>${frentes.map(([k, n]) => `<option value="${k}"${state.gFrente === k ? " selected" : ""}>${n}</option>`).join("")}</select></label>
+    </div>
+    <div class="analise-nota"><i class="ti ti-info-circle" aria-hidden="true"></i><span>Como ler: a comparação justa entre ganchos é pela <b>taxa de resposta</b>. A leitura mostra a força do <b>assunto</b>; cliques e respostas mostram a força da <b>carta</b>. Cada gancho é comparado com a média dos ${ds.length} envio(s) do filtro: leitura ${br(media.lido)}%, cliques ${br(media.cli)}% e resposta ${br(media.resp)}%. Entra só o e-mail; o WhatsApp fica de fora.</span></div>
+    ${state.podeEditar ? `<div class="acoes"><button type="button" class="btn secundario" data-claude="ganchos"><i class="ti ti-sparkles" aria-hidden="true"></i>Pedir à IA o estudo dos ganchos</button><span class="note">Junta os números e as cartas de cada gancho para a IA explicar o que funcionou.</span></div>` : ""}
+    ${secao("h-gr", "ti-trophy", "Ranking dos ganchos", `${grupos.length} gancho(s) · ${com.length} envio(s) com gancho`, grupos.length ? `<div class="ganchos">${grupos.map((x, i) => cardGancho(x, i, grupos.length, media)).join("")}</div>`
+      : vazio("ti-fish-hook", "Nenhum envio com gancho ainda.", "Preencha o gancho no cadastro de cada envio, no Cold mail, na Reativação ou no Institucional, para ele entrar no estudo."))}
+    ${sem.length && state.podeEditar ? secao("h-gs", "ti-pencil", "Envios sem gancho", `${sem.length} envio(s) com números`, `<p class="note" style="margin:0 0 8px">Preencha o gancho e cole a carta nestes envios para eles entrarem no estudo.</p><ul class="g-sem">${sem.map((e) => `<li><button type="button" class="linkbtn" data-ir="${esc(e.editar)}">${fmtData(e.data)} · ${FRENTE_GANCHO[e.f]} · ${esc(e.nome)}${e.sub ? " · " + esc(e.sub) : ""}</button></li>`).join("")}</ul>`) : ""}
+    ${secao("h-gb", "ti-books", "Biblioteca de ganchos", naoTestados.length ? `${naoTestados.length} ainda não testado(s)` : "Todos já testados", `<div class="g-bib">${GANCHOS.map(([fam, l]) => `<div><b>${esc(fam)}</b><ul>${l.map((g) => `<li><span>${esc(g)}</span>${usados.has(g) ? `<span class="chip ok">testado</span>` : `<span class="chip neutro">não testado</span>`}<small>${esc(GANCHO_SOBRE[g] || "")}</small></li>`).join("")}</ul></div>`).join("")}</div>`)}
+  </div>`;
+}
 const baseNome = (d) => (d.base_ab === "A" || d.base_ab === "B" ? `Base ${d.base_ab}` : "Base inteira");
 /* Fornecedores: envios agrupados pelo ID do cliente (ou pelo nome, se faltar o ID). */
 function cmFornecedores(lista = state.cm) {
@@ -1441,6 +1552,7 @@ function telaCmFornecedor(k) {
         <div><b>${tem ? br(pct(s.entregues, s.env)) + "%" : "—"}</b><span>Entregues</span></div><div><b>${tem ? br(pct(s.abertos, s.entregues)) + "%" : "—"}</b><span>Lido</span></div>
         <div><b>${tem ? br(pct(s.cliques, s.entregues)) + "%" : "—"}</b><span>Cliques</span></div><div><b>${num(d.respostas) ?? "—"} / ${num(d.orcamentos) ?? "—"}</b><span>Respostas / orçamentos</span></div></div>
       ${sit.k === "programado" || sit.k === "hoje" ? `<p class="note">As métricas entram depois do envio, pela tela de Analytics do BillionMail.</p>` : sit.k === "sem_metricas" ? `<p class="note" style="color:var(--bad)">Já passou da data do disparo e ainda não há números do BillionMail. ${state.podeEditar ? "Use “Editar” para lançar." : ""}</p>` : ""}
+      ${saudeHtml(d)}
       ${orcTabela(d.id)}
       ${d.assunto || d.gancho ? `<p class="note">${[d.assunto ? "Assunto: " + esc(d.assunto) : "", d.gancho ? "Gancho: " + esc(d.gancho) : ""].filter(Boolean).join(" · ")}</p>` : ""}${d.carta ? `<details class="carta-env"><summary>Ver a carta enviada</summary><div class="carta-txt">${esc(d.carta)}</div></details>` : ""}${d.obs ? `<p class="note">Obs.: ${esc(d.obs)}</p>` : ""}</article>`; };
   const czm = f.cz ? czMetricas(f.cz) : null;
@@ -1470,10 +1582,13 @@ function telaCmFornecedor(k) {
    Ficam na coleção "orcamentos" (campo envio = id do envio), que só operadores leem,
    porque têm nome, e-mail e telefone do comprador. O número de orçamentos do envio continua no envio. */
 const ORC_CAMPOS = [["data", "Data", "date"], ["id_orcamento", "ID (orçamento)", "text"], ["produto", "Produto/Serviço", "text"], ["comprador", "Nome do Comprador", "text"],
-  ["empresa", "Nome da Empresa", "text"], ["email", "E-mail", "email"], ["telefone", "Telefone", "tel"], ["regiao", "Região", "text"], ["perfil", "Tipo de Perfil", "text"]];
+  ["empresa", "Nome da Empresa", "text"], ["email", "E-mail", "email"], ["telefone", "Telefone", "tel"], ["regiao", "Região", "text"], ["perfil", "Tipo de Perfil", "text"], ["situacao", "Situação", "select"]];
+/* O que aconteceu com o orçamento, pelo retorno do fornecedor. */
+const ORC_SIT = [["", "Aguardando retorno"], ["negociacao", "Em negociação"], ["fechou", "Fechou"], ["nao_fechou", "Não fechou"]];
+const orcSitSel = (v, extra) => `<select${extra}>${ORC_SIT.map(([k, rot]) => `<option value="${k}"${(v || "") === k ? " selected" : ""}>${rot}</option>`).join("")}</select>`;
 const orcsDoEnvio = (id) => (state.orcs || []).filter((o) => id && o.envio === id).sort((a, b) => (a.data || "").localeCompare(b.data || ""));
 const orcLinha = (o = {}) => `<div class="orc-linha" data-orc="${esc(o._id || "")}"><div class="campos">${ORC_CAMPOS.map(([k, rot, tipo]) =>
-  `<label class="campo">${rot}<input type="${tipo}" data-oc="${k}" value="${esc(o[k] ?? "")}"${k === "perfil" ? ' list="orcPerfis"' : k === "regiao" ? ' list="orcRegioes"' : ""} autocomplete="off"></label>`).join("")}</div>
+  tipo === "select" ? `<label class="campo">${rot}${orcSitSel(o[k], ` data-oc="${k}"`)}</label>` : `<label class="campo">${rot}<input type="${tipo}" data-oc="${k}" value="${esc(o[k] ?? "")}"${k === "perfil" ? ' list="orcPerfis"' : k === "regiao" ? ' list="orcRegioes"' : ""} autocomplete="off"></label>`).join("")}</div>
   <button type="button" class="btn secundario orc-tirar" data-orc-tirar="1"><i class="ti ti-trash" aria-hidden="true"></i>Tirar este orçamento</button></div>`;
 function orcBloco(envioId) {
   if (!state.podeEditar) return "";
@@ -1487,11 +1602,17 @@ function orcBloco(envioId) {
     <datalist id="orcRegioes">${valores("regiao").map((v) => `<option value="${esc(v)}">`).join("")}</datalist></div>`;
 }
 /* Tabela dos orçamentos de um envio, na tela do fornecedor (só para operadores). */
+async function salvarSitOrc(id, v) {
+  if (!db || !state.podeEditar) return;
+  try { await db.collection("orcamentos").doc(id).update({ situacao: v, atualizado_em: new Date().toISOString() }); const o = (state.orcs || []).find((x) => x._id === id); if (o) o.situacao = v; render(); }
+  catch (e) { window.alert("Não foi possível salvar a situação do orçamento. Tente de novo."); }
+}
 function orcTabela(envioId) {
   if (!state.podeEditar || !state.orcOk) return "";
   const ls = orcsDoEnvio(envioId); if (!ls.length) return "";
-  const cel = (o, k) => { const v = String(o[k] ?? "").trim(); if (!v) return "—"; if (k === "data") return fmtData(v); if (k === "email") return `<a href="mailto:${esc(v)}">${esc(v)}</a>`; return esc(v); };
-  return `<div class="orc-tabela"><b class="orc-titulo"><i class="ti ti-file-invoice" aria-hidden="true"></i>Orçamentos recebidos (${ls.length})</b>
+  const cel = (o, k) => { if (k === "situacao") return orcSitSel(o.situacao, ` class="orc-sit" data-orc-sit="${esc(o._id)}" aria-label="Situação do orçamento"`); const v = String(o[k] ?? "").trim(); if (!v) return "—"; if (k === "data") return fmtData(v); if (k === "email") return `<a href="mailto:${esc(v)}">${esc(v)}</a>`; return esc(v); };
+  const fechou = ls.filter((o) => o.situacao === "fechou").length;
+  return `<div class="orc-tabela"><b class="orc-titulo"><i class="ti ti-file-invoice" aria-hidden="true"></i>Orçamentos recebidos (${ls.length})${fechou ? ` · ${fechou} fechou` : ""}</b>
     <div class="tbl-wrap"><table><thead><tr>${ORC_CAMPOS.map(([k, rot]) => `<th class="c-${k}">${rot}</th>`).join("")}</tr></thead>
     <tbody>${ls.map((o) => `<tr>${ORC_CAMPOS.map(([k]) => `<td class="c-${k}">${cel(o, k)}</td>`).join("")}</tr>`).join("")}</tbody></table></div></div>`;
 }
@@ -1673,6 +1794,66 @@ function pedidoComparar(lista, i, j) {
   ].join("\n");
 }
 const rotEnvio = (d, comFornecedor) => `${d.data_disparo ? fmtData(d.data_disparo) : "Sem data"}${comFornecedor ? " · " + esc(String(d.empresa || "").trim()) : ""} · ${esc(baseNome(d))}`;
+/* ColdZap: mensagem nova e análise das listas. Os pedidos levam só os números (nada de nome, empresa ou mensagem de lead). */
+const IA_REGRAS_WHATS = [
+  "- Mensagem de WhatsApp enviada à mão, em blocos curtos, uma ideia por bloco. Nada de texto corrido.",
+  "- Ordem: saudação com o nome; a apresentação (\"Meu nome é [quem envia] e faço parte da equipe da Soluções Industriais, plataforma que conecta empresas a fornecedores industriais em todo o Brasil.\"); o que a empresa cotou, curto (\"Vi que a {empresa} procurou a gente para cotar {produto}.\"); \"Para isso, gostaria de indicar a [fornecedor]:\" seguido de 3 tópicos (o que é ou a credencial; os produtos que combinam com o lead; a abrangência ou como vende); a pergunta sobre a necessidade + \"Se sim, peço um orçamento para vocês, sem compromisso.\"; \"Como somos uma plataforma B2B, vocês podem fazer orçamentos de diversos produtos e serviços industriais em um só lugar.\"; o link https://www.solucoesindustriais.com.br/ sozinho numa linha; \"Caso surja qualquer outra necessidade, fico à disposição para ajudar.\"",
+  "- Se a cotação for antiga, a necessidade provavelmente já foi resolvida: não pergunte se ainda precisam; ofereça o fornecedor como opção para a próxima vez ou para algo complementar.",
+  "- Não afirme produto que o site do fornecedor não confirma. Nunca invente números nem clientes.",
+  "- Tempo na frente e verbos no lugar de substantivos (\"Vi que, há 7 meses, a empresa procurou a gente para...\").",
+];
+function pedidoCzMensagem(d) {
+  const m = czMetricas(d);
+  return [
+    "Escreva a mensagem de WhatsApp para os leads desta lista do ColdZap (a parte da base de um cold mail que vai pelo WhatsApp), seguindo o modelo do time abaixo.", "", ...naIA([], [IA_CONTEXTO, ""]),
+    "LISTA",
+    `Fornecedor: ${String(d.empresa || "").trim()}${d.chave ? " · ID " + d.chave : ""}`,
+    `Produto/serviço: ${d.produto || "[preencher]"}`,
+    `Quem envia: ${d.remetente || "[quem envia]"}`,
+    "Site do fornecedor: [cole o site]",
+    `Leads na lista: ${m.total}`, "",
+    "MODELO DO TIME", ...IA_REGRAS_WHATS, "",
+    "O QUE EU PRECISO",
+    "- Uma mensagem modelo usando {nome}, {empresa} e {produto} onde entram os dados de cada lead (o painel troca sozinho na mensagem padrão da lista).",
+    "- Uma variação da pergunta para quem cotou há mais de um ano.",
+  ].join("\n");
+}
+const linhaCzIA = (d) => { const m = czMetricas(d); return `- ${d.data ? fmtData(String(d.data).slice(0, 10)) : "sem data"} · ${String(d.empresa || "").trim()}${d.produto ? " · " + d.produto : ""} · ${m.total} leads · ${m.enviados} enviados · ${m.nao_existe} número não existe · ${m.respostas} responderam (${pctTxt(m.respostas, m.enviados)}) · ${m.interessados} interessados · ${m.sairam} pediram para sair · ${m.orcamentos} orçamento(s)`; };
+function pedidoCzAnalise(lista, oque) {
+  const s = czSomar(lista.map(czMetricas));
+  return [
+    `Analise ${oque} e me dê insights para as próximas listas de WhatsApp.`, "", ...naIA([], [IA_CONTEXTO, ""]),
+    "Contexto do ColdZap: de cada cold mail, 20 a 30 leads com celular vão pelo WhatsApp, enviado à mão, lead a lead; o restante da base vai por e-mail.", "",
+    `RESUMO: ${lista.length} lista(s) · ${s.total} leads · ${s.enviados} enviados · ${s.nao_existe} número não existe (${pctTxt(s.nao_existe, s.total)}) · ${s.respostas} responderam (${pctTxt(s.respostas, s.enviados)} dos enviados) · ${s.interessados} interessados · ${s.orcamentos} orçamento(s)`, "",
+    "LISTAS (data · fornecedor · produto · números)", ...lista.map(linhaCzIA), "",
+    "O QUE EU PRECISO",
+    "1. O que funcionou melhor e o que não funcionou (fornecedor, produto, taxa de resposta, números que não existem).",
+    "2. Se a taxa de \"número não existe\" indica problema na base e o que fazer.",
+    "3. Três recomendações práticas para as próximas listas e para a mensagem.",
+    "Considere que os volumes são pequenos e diga quando uma conclusão precisa de mais listas.",
+  ].join("\n");
+}
+/* Estudo dos ganchos: números e cartas de cada gancho, para a IA explicar o que funcionou. */
+function pedidoGanchos() {
+  const ds = ganchosDoPeriodo(); const com = ds.filter((e) => e.gancho); const m = ganchoNums(ds); const mes = state.gMes;
+  if (!com.length) return "Ainda não há envios com gancho e números do BillionMail. Preencha o gancho nos envios para fazer o estudo.";
+  const gs = [...new Set(com.map((e) => e.gancho))];
+  const linha = (e) => [`- ${fmtData(e.data)} · ${FRENTE_GANCHO[e.f]} · ${e.nome}${e.sub ? " · " + e.sub : ""}${e.assunto ? ` · assunto: "${String(e.assunto).trim()}"` : ""} · ${e.env} enviados · leitura ${pctTxt(e.abertos, e.ent)} · cliques ${pctTxt(e.cliques, e.ent)} · ${e.resp} resposta(s) · ${e.orc} orçamento(s)`,
+    ...(e.carta ? ["  Carta:", ...String(e.carta).split("\n").map((l) => "  " + l)] : ["  Carta: não registrada no painel"])].join("\n");
+  return [
+    naIA("Faça um estudo das formas de abordagem das nossas cartas de e-mail, comparando os ganchos, com as skills gerador-de-cold-mail (biblioteca de ganchos) e entregabilidade-cold-mail.", "Faça um estudo das formas de abordagem das nossas cartas de e-mail, comparando os ganchos."), "", ...naIA([], [IA_CONTEXTO, ""]),
+    "As cartas vêm de frentes diferentes: Cold mail (carta que cita o fornecedor), Reativação por produto e por segmento (carta do Soluções, sem fornecedor, para quem já cotou) e Institucional (carta do Soluções para um segmento).",
+    `PERÍODO: ${mes ? nomeMes(mes) : "todos os meses"}${state.gFrente ? ` · FRENTE: ${FRENTE_GANCHO[state.gFrente]}` : " · todas as frentes"}`,
+    `MÉDIA DOS ENVIOS DO FILTRO: ${m.n} envio(s) · leitura ${br(m.lido)}% · cliques ${br(m.cli)}% · resposta ${br(m.resp)}% dos entregues`, "",
+    ...gs.flatMap((g) => { const x = ganchoNums(com.filter((e) => e.gancho === g));
+      return [`GANCHO: ${g} (${familiaDe(g)})`, `Resumo: ${x.n} envio(s) · ${x.frentes.join(", ")} · leitura ${br(x.lido)}% · cliques ${br(x.cli)}% · resposta ${br(x.resp)}% (${x.nResp}) · ${x.orc} orçamento(s)`, ...x.lista.map(linha), ""]; }),
+    "O QUE EU PRECISO",
+    "1. O ranking dos ganchos pela taxa de resposta, dizendo quando o volume é pequeno demais para concluir.",
+    "2. Por que cada gancho teve esse desempenho: separe o assunto (leitura), a carta (cliques e respostas) e o que vem da frente, do produto ou da base.",
+    "3. O que as cartas que mais funcionaram têm em comum (primeira linha, dor, oferta, pergunta, convite) e o que as outras não têm.",
+    "4. Quais ganchos usar em cada frente (Cold mail, Reativação por produto, por segmento e Institucional), quais testar a seguir e um plano de teste A/B para confirmar.",
+  ].join("\n");
+}
 let pedidoAtual = null;
 function abrirClaude(ref) {
   let titulo = "Pedir à IA"; let tipos = []; let inicial = null;
@@ -1685,6 +1866,17 @@ function abrirClaude(ref) {
     const pares = paresAB(enviados);
     if (pares.length) tipos.push({ k: "ab", rot: "Comparar A/B", ic: "ti-arrows-diff", rotSel: "Teste", opcoes: pares.map(([a, b]) => `Base A de ${a.data_disparo ? fmtData(a.data_disparo) : "sem data"} × Base B de ${b.data_disparo ? fmtData(b.data_disparo) : "sem data"}`), gerar: (i = 0) => pedidoAB(f, ...(pares[i] || pares[0])) });
     tipos.push({ k: "spam", rot: "Revisar risco de spam", ic: "ti-shield-check", gerar: () => pedidoSpam(f) });
+  } else if (ref.startsWith("cz:")) {
+    const d = state.cz.find((x) => x.id === ref.slice(3)); if (!d) return;
+    titulo = `Pedir à IA · ${String(d.empresa || "").trim()}`;
+    tipos = [{ k: "czmsg", rot: "Mensagem nova", ic: "ti-brand-whatsapp", gerar: () => pedidoCzMensagem(d) }, { k: "czanalise", rot: "Analisar a lista", ic: "ti-chart-dots", gerar: () => pedidoCzAnalise([d], "o resultado desta lista do ColdZap") }];
+  } else if (ref === "cz-analise") {
+    const mes = state.czMes; const lista = state.cz.filter((d) => !mes || (d.data || "").startsWith(mes)).sort((a, b) => String(a.data || "").localeCompare(String(b.data || "")));
+    titulo = "Pedir à IA · resultados do ColdZap";
+    tipos = [{ k: "czanalise", rot: mes ? `Análise de ${nomeMes(mes)}` : "Análise de todas as listas", ic: "ti-chart-dots", gerar: () => pedidoCzAnalise(lista, `os resultados das listas do ColdZap${mes ? " de " + nomeMes(mes).toLowerCase() : ""}`) }];
+  } else if (ref === "ganchos") {
+    titulo = "Pedir à IA · estudo dos ganchos";
+    tipos = [{ k: "ganchos", rot: "Estudo dos ganchos", ic: "ti-fish-hook", gerar: pedidoGanchos }];
   } else if (ref === "cm-analise" || ref === "cm-comparar") {
     const mes = state.cmMes; const lista = state.cm.filter((d) => !mes || (d.data_disparo || "").startsWith(mes));
     titulo = "Pedir à IA · resultados do Cold mail";
@@ -1774,7 +1966,7 @@ function telaCmForm(id, chavePre) {
       ${f("tamanho_base", "Tamanho da base", "number", d.tamanho_base, ' min="0" step="1" inputmode="numeric"')}
       ${f("base_limpa", "Base limpa", "number", d.base_limpa, ' min="0" step="1" inputmode="numeric"')}
     </div></fieldset>
-    <fieldset><legend>Carta</legend><p class="note" style="margin:0">Guarde o gancho e a carta como foram para o BillionMail. O painel usa nas comparações, no follow-up e na análise.</p><div class="campos">
+    <fieldset><legend>Carta</legend><p class="note" style="margin:0">Guarde o gancho e a carta como foram para o BillionMail. O painel usa nas comparações, no estudo dos Ganchos e nos pedidos à IA.</p><div class="campos">
       <label class="campo" for="c_gancho">Gancho<select id="c_gancho"${dis}>${opcoesGancho(d.gancho)}</select></label>
       <label class="campo largo" for="c_carta">Carta enviada<textarea id="c_carta" rows="8" placeholder="Cole aqui a carta, da saudação à assinatura"${dis}>${esc(d.carta || "")}</textarea></label>
     </div></fieldset>
@@ -1861,7 +2053,7 @@ function render() {
     r.tipo === "pasta" ? telaPasta(r.id) : r.tipo === "disparo" ? telaDisparo(r.id)
     : r.tipo === "fid-novo" ? telaFidForm(null, r.id) : r.tipo === "fid-editar" ? telaFidForm(r.id)
     : r.tipo === "institucional" ? telaInstitucional() : r.tipo === "inst" ? telaInstForm(r.id) : r.tipo === "inst-novo" ? telaInstForm(null)
-    : r.tipo === "coldmail" ? telaColdmail() : r.tipo === "cmf" ? telaCmFornecedor(r.id) : r.tipo === "cm" ? telaCmForm(r.id) : r.tipo === "cm-novo" ? telaCmForm(null, r.id)
+    : r.tipo === "coldmail" ? telaColdmail() : r.tipo === "ganchos" ? telaGanchos() : r.tipo === "cmf" ? telaCmFornecedor(r.id) : r.tipo === "cm" ? telaCmForm(r.id) : r.tipo === "cm-novo" ? telaCmForm(null, r.id)
     : r.tipo === "coldzap" ? telaColdzap() : r.tipo === "czd" ? telaCzDisparo(r.id) : r.tipo === "cz-nova" ? telaCzForm(null, r.id) : r.tipo === "cz-editar" ? telaCzForm(r.id)
     : r.tipo === "estrategia" ? telaEstrategia() : r.tipo === "visao" ? telaVisao(r.id)
     : r.tipo === "inicio" ? telaInicio() : telaGeral();
@@ -1957,6 +2149,8 @@ function pendencias() {
       if (d) p.push({ ic: "ti-alert-triangle", alerta: true, t: `${d.empresa}: ${n} resposta(s) em lead sem envio marcado`, s: "Marque o envio para a resposta contar no resultado", ir: `czd:${id}` }); });
   }
   state.cm.filter((d) => cmSituacao(d).k === "sem_metricas").forEach((d) => p.push({ ic: "ti-mail-forward", t: `${String(d.empresa || "").trim()} (${baseNome(d).toLowerCase()}): lançar os números do BillionMail`, s: `Cold mail enviado em ${fmtData(d.data_disparo)}`, ir: `cmf:${normChave(d.chave) || "sem-id:" + String(d.empresa || "").trim().toLowerCase()}` }));
+  const hj = hojeLocal();
+  state.cm.filter((d) => cmEnviado(d) && bounceAlto(d) && hj < diasUteis(d.data_disparo, 12)).forEach((d) => p.push({ ic: "ti-alert-triangle", alerta: true, t: `${String(d.empresa || "").trim()} (${baseNome(d).toLowerCase()}): bounce de ${br(num(d.bm.bounced_pct))}%`, s: "Base suja: limpe a base antes do próximo disparo", ir: `cmf:${cmK(d)}` }));
   state.inst.filter((d) => d.data_disparo && !(d.bm && +d.bm.enviados)).forEach((d) =>
     p.push({ ic: "ti-building", t: `${d.segmento || "Institucional"}: lançar os números do BillionMail`, s: `Disparo de ${fmtData(d.data_disparo)}`, ir: `inst:${d.id}` }));
   return p.sort((a, b) => (b.alerta ? 1 : 0) - (a.alerta ? 1 : 0));
@@ -1997,6 +2191,30 @@ function evolucao(mesSel) {
       <div class="evo-rodape"><div class="evo-leg">${ordem.map((k) => `<span class="${FRENTES_INFO[k].cls}"><i aria-hidden="true"></i>${FRENTES_INFO[k].nome}</span>`).join("")}</div>
       ${melhor.total ? `<span class="note">Melhor mês: <b>${nomeMes(melhor.m)}</b>, com ${melhor.total} orçamento(s)</span>` : ""}</div></div>`);
 }
+/* Meta de orçamentos do mês (das quatro frentes, contados no mês do disparo). Fica em pastas/_metas. */
+function blocoMeta(mesSel) {
+  const mes = mesSel || hojeLocal().slice(0, 7); const nome = nomeMes(mes).toLowerCase();
+  const meta = num(state.metas?.orcamentos?.[mes]); const feito = totaisFrentes(mes).orcamentos;
+  if (state.editMeta && state.podeEditar) return `<section class="meta-mes" aria-label="Meta do mês"><form id="metaForm" class="meta-form" data-mes="${mes}" novalidate>
+    <label for="metaValor">Meta de orçamentos de ${nome}<input type="number" id="metaValor" min="1" step="1" inputmode="numeric" value="${meta ?? ""}"></label>
+    <button type="submit" class="btn">Salvar meta</button><button type="button" class="btn secundario" data-meta="cancelar">Cancelar</button><span class="note" id="metaMsg" role="status"></span></form></section>`;
+  if (!meta) return state.podeEditar ? `<div class="acoes"><button type="button" class="btn secundario" data-meta="editar"><i class="ti ti-target-arrow" aria-hidden="true"></i>Definir a meta de orçamentos de ${nome}</button></div>` : "";
+  const atual = mes === hojeLocal().slice(0, 7); const falta = Math.max(0, meta - feito);
+  const dias = atual ? new Date(+mes.slice(0, 4), +mes.slice(5), 0).getDate() - new Date().getDate() : 0;
+  return `<section class="meta-mes" aria-labelledby="h-meta"><div class="meta-top"><span class="meta-rot"><i class="ti ti-target-arrow" aria-hidden="true"></i><b id="h-meta">Meta de ${nome}</b>${ajuda("Orçamentos das quatro frentes, contados no mês do disparo, como no resto da página.")}</span>
+      <span class="meta-num"><b>${feito}</b> de ${meta} orçamentos · ${br(pct(feito, meta))}%</span>${state.podeEditar ? `<button type="button" class="linkbtn" data-meta="editar">Alterar meta</button>` : ""}</div>
+    <div class="meta-trilho" role="progressbar" aria-label="Meta de orçamentos" aria-valuemin="0" aria-valuemax="${meta}" aria-valuenow="${feito}"><span style="width:${Math.min(100, pct(feito, meta))}%"></span></div>
+    <span class="note">${falta ? `Faltam ${falta}${atual ? ` · ${dias} dia(s) até o fim do mês` : ""}` : "Meta batida!"}</span></section>`;
+}
+async function salvarMeta(form) {
+  if (!db || !state.podeEditar) return;
+  const n = Math.round(+$("metaValor").value); const mes = form.dataset.mes; const msg = $("metaMsg");
+  if (!(n > 0)) { msg.textContent = "Informe um número maior que zero."; return; }
+  try {
+    await db.collection("pastas").doc("_metas").set({ orcamentos: { [mes]: n }, atualizado_em: new Date().toISOString() }, { merge: true });
+    state.metas = { ...(state.metas || {}), orcamentos: { ...(state.metas?.orcamentos || {}), [mes]: n } }; state.editMeta = false; render();
+  } catch (e) { msg.textContent = semPermissao(e) ? "Sem permissão para salvar a meta." : "Não foi possível salvar. Tente de novo."; }
+}
 function telaGeral() {
   cab("Visão geral", "");
   const mes = state.geralMes; const meses = mesesGeral();
@@ -2031,6 +2249,7 @@ function telaGeral() {
       </div>
       <div class="hero-acoes"><button type="button" class="btn claro" data-ir="estrategia"><i class="ti ti-route" aria-hidden="true"></i>Entender a estratégia</button></div>
     </section>
+    ${blocoMeta(mes)}
     <div class="grade-2">
       ${painel("h-fc", "ti-filter", `Funil consolidado ${ajuda("Cold mail e ColdZap são canais separados da mesma campanha: a base de cada fornecedor é dividida, com 20 a 30 leads pelo WhatsApp (ColdZap) e o restante pelo e-mail (Cold mail).")}`, mes ? `As quatro frentes · ${nomeMes(mes)}` : "As quatro frentes somadas", funil([
         { nome: "Enviadas", icone: "ti-send", v: t.enviados }, { nome: "Respostas", icone: "ti-message-circle", v: t.respostas }, { nome: "Orçamentos", icone: "ti-file-invoice", v: t.orcamentos },
@@ -2478,6 +2697,7 @@ document.addEventListener("click", (ev) => {
   const cla = ev.target.closest("[data-claude]"); if (cla) return abrirClaude(cla.dataset.claude);
   const clt = ev.target.closest("[data-claude-tipo]"); if (clt) { pedidoAtual.atual = clt.dataset.claudeTipo; pedidoAtual.envio = 0; pedidoAtual.envio2 = null; return preencherClaude(); }
   const clc = ev.target.closest("[data-claude-copiar]"); if (clc) return copiarClaude(clc.dataset.claudeCopiar === "abrir");
+  const mta = ev.target.closest("[data-meta]"); if (mta) { state.editMeta = mta.dataset.meta === "editar"; return render(); }
   const iam = ev.target.closest("[data-ia-modo]"); if (iam) { iaModo = iam.dataset.iaModo === "geral" ? "geral" : "claude"; try { localStorage.setItem("painel.ia", iaModo); } catch (e) {} return preencherClaude(); }
   if (ev.target.closest("[data-claude-fechar]")) return $("claudeDlg")?.close();
   const oir = ev.target.closest("[data-orc-ir]");
@@ -2543,7 +2763,7 @@ document.addEventListener("click", (ev) => {
   const i = b.dataset.ir.indexOf(":");
   ir(i < 0 ? { tipo: b.dataset.ir } : { tipo: b.dataset.ir.slice(0, i), id: b.dataset.ir.slice(i + 1) });
 });
-document.addEventListener("submit", (ev) => { if (ev.target.id === "instForm") { ev.preventDefault(); salvarInst(ev.target); } if (ev.target.id === "cmForm") { ev.preventDefault(); salvarCm(ev.target); } if (ev.target.id === "fidForm") { ev.preventDefault(); salvarFid(ev.target); } if (ev.target.id === "czForm") { ev.preventDefault(); salvarCzForm(ev.target); } });
+document.addEventListener("submit", (ev) => { if (ev.target.id === "instForm") { ev.preventDefault(); salvarInst(ev.target); } if (ev.target.id === "cmForm") { ev.preventDefault(); salvarCm(ev.target); } if (ev.target.id === "fidForm") { ev.preventDefault(); salvarFid(ev.target); } if (ev.target.id === "czForm") { ev.preventDefault(); salvarCzForm(ev.target); } if (ev.target.id === "metaForm") { ev.preventDefault(); salvarMeta(ev.target); } });
 document.addEventListener("toggle", (ev) => { if (ev.target.id === "leadsDet") state.leadsAberto = ev.target.open; }, true);
 document.addEventListener("paste", (ev) => {
   const inp = ev.target.closest?.(".orc-linha input"); if (!inp) return;
@@ -2578,6 +2798,9 @@ document.addEventListener("drop", (ev) => {
 });
 document.addEventListener("change", (ev) => {
   const el = ev.target;
+  if (el.dataset && el.dataset.orcSit != null) return salvarSitOrc(el.dataset.orcSit, el.value);
+  if (el.id === "gMes") { state.gMes = el.value; return render(); }
+  if (el.id === "gFrente") { state.gFrente = el.value; return render(); }
   if (el.id === "claudeEnvio") { pedidoAtual.envio = +el.value || 0; return preencherClaude(); }
   if (el.id === "claudeEnvio2") { pedidoAtual.envio2 = +el.value || 0; return preencherClaude(); }
   if (el.id === "z_arquivo") { const f = el.files?.[0]; el.value = ""; return czLerArquivo(f); }
@@ -2785,6 +3008,7 @@ function limparDados() {
       const docs = s.docs.map((d) => ({ id: d.id, ...d.data() }));
       state.pastas = docs.filter((p) => !p.id.startsWith("_"));
       state.estrategia = docs.find((p) => p.id === "_estrategia") || null;
+      state.metas = docs.find((p) => p.id === "_metas") || null;
       chegou("pastas");
     }, () => chegou("pastas"));
     ouvir("disparos", (s) => { state.disparos = s.docs.map((d) => ({ id: d.id, ...d.data() })); chegou("disparos"); }, () => chegou("disparos"));
