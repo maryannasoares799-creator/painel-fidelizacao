@@ -361,6 +361,24 @@ body.sem-menu #view { display: grid; justify-items: center; }
 .sumario button { font: 500 13px var(--body); color: var(--ink-2); background: var(--surface); border: 1px solid var(--line); border-radius: 999px; padding: 6px 13px; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; }
 .sumario button i { color: var(--primaria); }
 .sumario button:hover { border-color: var(--primaria); color: var(--primaria); }
+/* Guia do painel (Estratégia): itens que abrem com um clique */
+.guia { display: grid; gap: 18px; }
+.guia-grupo { display: grid; gap: 10px; }
+.guia-itens { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 10px; align-items: start; }
+.guia-item { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; }
+.guia-item[open] { border-color: var(--primaria); }
+.guia-item summary { list-style: none; display: grid; grid-template-columns: 34px minmax(0, 1fr) 18px; gap: 12px; align-items: center; padding: 12px 14px; cursor: pointer; border-radius: 12px; }
+.guia-item summary::-webkit-details-marker { display: none; }
+.guia-item summary:focus-visible { outline: 2px solid var(--primaria); outline-offset: 2px; }
+.guia-item .pi { width: 34px; height: 34px; border-radius: 9px; display: grid; place-items: center; background: var(--surface-2); color: var(--primaria); font-size: 18px; }
+.guia-tit b { display: block; font: 600 14px var(--body); }
+.guia-tit small { display: block; font-size: 12.5px; color: var(--muted); margin-top: 2px; }
+.guia-item .seta { color: var(--muted); transition: transform .15s; }
+.guia-item[open] .seta { transform: rotate(180deg); }
+.guia-corpo { padding: 0 14px 14px 60px; display: grid; gap: 10px; }
+.guia-corpo ol { margin: 0; padding-left: 18px; display: grid; gap: 6px; font-size: 13.5px; color: var(--ink-2); }
+.guia-corpo b { color: var(--ink); font-weight: 600; }
+@media (max-width: 600px) { .guia-itens { grid-template-columns: minmax(0, 1fr); } .guia-corpo { padding-left: 14px; } }
 
 /* ---------- linha do tempo e pendências ---------- */
 .linha-tempo { list-style: none; margin: 0; padding: 0; display: grid; }

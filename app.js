@@ -2124,7 +2124,78 @@ const GLOSSARIO = [
   ["ti-file-invoice", "Orçamentos gerados", "Respostas que viraram orçamento cadastrado para os fornecedores."],
   ["ti-percentage", "Conversão", "Orçamentos ÷ respostas."],
   ["ti-phone-off", "Número não existe", "No ColdZap, celular que não tem WhatsApp."],
+  ["ti-database", "Tamanho da base e base limpa", "Tamanho da base: leads encontrados antes da limpeza. Base limpa: os que ficaram e receberam o e-mail."],
+  ["ti-arrows-split", "Base dividida", "No cold mail, a base do fornecedor vai em parte pelo e-mail (base limpa) e em parte pelo WhatsApp (lista do ColdZap). O painel soma as duas pelo ID do cliente."],
+  ["ti-alert-triangle", "Bounce", "E-mails que voltaram. Abaixo de 2% é saudável; de 2% a 5%, atenção; acima de 5%, a base está suja."],
+  ["ti-fish-hook", "Gancho", "A forma de abordar o lead na carta. A biblioteca tem os ganchos do time, em famílias."],
 ];
+/* Guia do painel, na Estratégia: para quem está chegando, o que cada parte faz e como usar. Tópicos curtos; cada item abre com um clique. */
+const GUIA_PAINEL = [
+  ["Rotina dos disparos", [
+    { ic: "ti-layout-dashboard", titulo: "Visão geral e pendências", serve: "O resumo das quatro frentes e o que falta fazer.", ir: "geral", rotIr: "Abrir a Visão geral", passos: [
+      "Escolha o <b>Período</b> para ver um mês e comparar com o anterior.",
+      "<b>Pendências</b> mostra o que está atrasado: números do BillionMail para lançar, leads sem envio marcado, bounce alto.",
+      "<b>Salvar em PDF</b> leva os números para uma reunião (quem tem permissão também baixa em Excel)."] },
+    { ic: "ti-mail-forward", titulo: "Registrar um cold mail", serve: "Cada envio por fornecedor, do pedido ao resultado.", ir: "coldmail", rotIr: "Abrir o Cold mail", passos: [
+      "<b>Novo cold mail</b>: fornecedor, ID do cliente, produto, data do disparo e a base (inteira ou metades A e B).",
+      "Escolha o <b>Gancho</b> e cole a <b>Carta enviada</b>: é o que alimenta o estudo dos Ganchos e as comparações.",
+      "Depois do envio, abra o fornecedor, clique em <b>Editar</b> e lance os números da tela de Analytics do BillionMail.",
+      "Para uma nova campanha do mesmo fornecedor, use <b>Novo envio deste fornecedor</b>."] },
+    { ic: "ti-arrows-split", titulo: "Base dividida: e-mail e WhatsApp", serve: "A base do fornecedor se divide entre Cold mail e ColdZap, e o painel conta as duas partes.", passos: [
+      "A ligação é pelo <b>ID do cliente</b>: use o mesmo ID no envio do Cold mail e na lista do ColdZap.",
+      "No envio, a parte BillionMail mostra a base do e-mail (base limpa), a do ColdZap e o total.",
+      "O <b>Enviados (Success)</b> já vem com a base do e-mail. Troque só se o BillionMail mostrar outro número.",
+      "Se o WhatsApp aparecer com “—”, confira se o ID está igual nos dois lados."] },
+    { ic: "ti-brand-whatsapp", titulo: "Montar a lista do ColdZap", serve: "A parte da base que vai pelo WhatsApp, acompanhada lead a lead.", ir: "coldzap", rotIr: "Abrir o ColdZap", passos: [
+      "<b>Nova lista</b>: puxe o fornecedor do Cold mail e suba a planilha (Excel ou CSV) com os leads.",
+      "O painel monta um lead por linha, com o link da conversa e a mensagem.",
+      "Marque o envio (enviado ou número não existe), a resposta e se virou orçamento.",
+      "Para acrescentar leads depois, use <b>Editar lista ou acrescentar leads</b>: quem já está na lista não repete."] },
+    { ic: "ti-file-invoice", titulo: "Orçamentos e a situação de cada um", serve: "Registrar o orçamento gerado e acompanhar o retorno do fornecedor.", passos: [
+      "No envio do fornecedor, <b>Registrar orçamento</b>: um por lead. Dica: cole a linha da planilha no campo Data e o painel preenche o resto.",
+      "A <b>Situação</b> (aguardando retorno, em negociação, fechou, não fechou) muda direto na tabela, quando o fornecedor der retorno.",
+      "O detalhe do orçamento só aparece para quem opera, porque tem os contatos do comprador."] },
+    { ic: "ti-refresh", titulo: "Reativação e Institucional", serve: "Disparos para quem já cotou (por produto ou por segmento) e disparos por segmento.", ir: "inicio", rotIr: "Abrir a Reativação", passos: [
+      "Reativação: abra a visão (<b>Por produto</b> ou <b>Por segmento</b>), a pasta e o disparo; marque envios e respostas lead a lead.",
+      "Institucional: <b>Novo disparo institucional</b> com o segmento, a base e os números do BillionMail.",
+      "Nos dois, preencha o gancho e a carta: eles também entram no estudo dos Ganchos."] },
+  ]],
+  ["Leitura e melhoria", [
+    { ic: "ti-fish-hook", titulo: "Ganchos", serve: "Quais formas de abordar a carta trazem mais respostas, em todas as frentes de e-mail.", ir: "ganchos", rotIr: "Abrir os Ganchos", passos: [
+      "No menu <b>Painel › Ganchos</b>, escolha o período e a frente (Cold mail, Reativação por produto ou por segmento, Institucional).",
+      "O ranking ordena pela taxa de resposta e explica o que diferenciou cada gancho.",
+      "<b>Envios sem gancho</b> lista o que falta preencher para entrar no estudo.",
+      "A <b>Biblioteca</b> mostra todos os ganchos do time e marca os que ainda não foram testados.",
+      "Com pouco volume, o painel avisa: trate como pista, não como conclusão."] },
+    { ic: "ti-arrows-diff", titulo: "Comparar cartas e testes A/B", serve: "Entender por que uma carta foi melhor que a outra.", passos: [
+      "Teste A/B (mesmo fornecedor, base em metades A e B): no fornecedor, <b>Pedir à IA › Comparar A/B</b>.",
+      "Entre fornecedores: na tela do Cold mail, <b>Comparar envios</b> e escolha os dois.",
+      "A comparação vale pela taxa de resposta; abertura e cliques ajudam a explicar. Assunto, gancho e carta de cada um vão junto."] },
+    { ic: "ti-alert-triangle", titulo: "Saúde do envio", serve: "Aviso quando a base ou a carta estão com problema.", passos: [
+      "Bounce abaixo de 2% é saudável; de 2% a 5%, atenção; acima de 5%, limpe a base antes do próximo disparo.",
+      "Leitura abaixo de 20% costuma indicar caixa de spam ou assunto fraco.",
+      "O aviso aparece no envio do fornecedor, e o bounce alto entra nas Pendências."] },
+    { ic: "ti-target-arrow", titulo: "Meta do mês", serve: "Os orçamentos do mês contra um alvo.", ir: "geral", rotIr: "Abrir a Visão geral", passos: [
+      "Na Visão geral, clique em <b>Definir a meta de orçamentos</b> e digite o número.",
+      "A barra soma os orçamentos das quatro frentes, contados no mês do disparo.",
+      "Para mudar o número, use <b>Alterar meta</b>."] },
+  ]],
+  ["IA e acesso", [
+    { ic: "ti-sparkles", titulo: "Pedir à IA", serve: "O painel monta o pedido com os dados que já tem; você só cola na IA. Sem custo e sem login novo.", passos: [
+      "Clique em <b>Pedir à IA</b> ou <b>Analisar com IA</b> e escolha o tipo: carta nova, follow-up, comparar A/B, revisar risco de spam, análise, estudo dos ganchos ou mensagem de WhatsApp.",
+      "Em <b>Vou usar no</b>, escolha Claude ou ChatGPT (ou outra IA): o pedido se ajusta.",
+      "Complete o que estiver entre [colchetes], clique em <b>Copiar e abrir</b> e cole com Ctrl+V.",
+      "No ChatGPT, para cartas, use o Projeto que tem o arquivo “Regras do time · cold mail”.",
+      "O pedido nunca leva nome, e-mail nem telefone de lead."] },
+    { ic: "ti-lock", titulo: "Acesso", serve: "Quem opera edita; quem consulta vê tudo sem mudar nada.", passos: [
+      "A entrada é pelo e-mail da empresa: <b>Receber link de acesso</b> e abra o link que chegar.",
+      "O link é pessoal: não encaminhe.",
+      "Os botões de criar, editar e marcar aparecem só para quem opera os disparos."] },
+  ]],
+];
+const guiaHtml = () => `<div class="guia">${GUIA_PAINEL.map(([grupo, itens]) => `<div class="guia-grupo"><h3 class="sub-oferta">${grupo}</h3><div class="guia-itens">${itens.map((g) => `<details class="guia-item">
+  <summary><span class="pi" aria-hidden="true"><i class="ti ${g.ic}"></i></span><span class="guia-tit"><b>${g.titulo}</b><small>${g.serve}</small></span><i class="ti ti-chevron-down seta" aria-hidden="true"></i></summary>
+  <div class="guia-corpo"><ol>${g.passos.map((p) => `<li>${p}</li>`).join("")}</ol>${g.ir ? `<button type="button" class="abrir" data-ir="${g.ir}">${g.rotIr} <i class="ti ti-arrow-right" aria-hidden="true"></i></button>` : ""}</div></details>`).join("")}</div></div>`).join("")}</div>`;
 /* Totais das quatro frentes. Com um mês ("2026-11"), entram só os disparos que saíram naquele mês:
    as respostas e os orçamentos contam no mês em que o disparo saiu, não no dia em que a resposta chegou. */
 function totaisFrentes(mes = "") {
@@ -2312,7 +2383,7 @@ function telaEstrategia() {
   if (e.classes?.length) partes.push(["e-classes", "ti-users-group", "Quem recebe o quê"]);
   if (comMatriz.length) partes.push(["e-oferta", "ti-target", "O que oferecer"]);
   if (e.regras?.length) partes.push(["e-regras", "ti-checklist", "Diretrizes"]);
-  partes.push(["e-numeros", "ti-book", "Como ler os números"]);
+  partes.push(["e-painel", "ti-compass", "Como usar o painel"], ["e-numeros", "ti-book", "Como ler os números"]);
   const agora = {
     fidelizacao: [[t.f.enviados, "enviados"], [t.f.respostas, "respostas"], [t.f.pedidos, "orçamentos"]],
     institucional: [[t.i.n, "disparos"], [t.i.respostas, "respostas"], [t.i.orcamentos, "orçamentos"]],
@@ -2348,6 +2419,7 @@ function telaEstrategia() {
         <p class="note">${esc(c.quem || "")}</p><div class="canal-cl"><i class="ti ti-send" aria-hidden="true"></i><span>${esc(c.canal || "")}</span></div></div>`; }).join("")}</div>`) : ""}
     ${comMatriz.length ? secao("e-oferta", "ti-target", "O que oferecer", "Por produto e por segmento, em cada pasta", `<div class="pilha">${comMatriz.map((p) => `${p.estrategia?.length ? `<h3 class="sub-oferta"><i class="ti ${VISOES.produto.ico}" aria-hidden="true"></i>${esc(p.nome)} · por produto</h3>${matrizProduto(p)}` : ""}${p.necessidade?.length ? `<h3 class="sub-oferta"><i class="ti ${VISOES.necessidade.ico}" aria-hidden="true"></i>${esc(p.nome)} · por segmento</h3>${matrizNecessidade(p)}` : ""}`).join("")}</div>`) : ""}
     ${e.regras?.length ? secao("e-regras", "ti-checklist", "Diretrizes", "Aplicam-se a todos os disparos", `<div class="painel"><ul class="regras">${e.regras.map((r) => `<li><i class="ti ti-circle-check" aria-hidden="true"></i><span>${esc(r)}</span></li>`).join("")}</ul></div>`) : ""}
+    ${secao("e-painel", "ti-compass", "Como usar o painel", "Para quem está chegando: o que cada parte faz e onde fica. Clique num item para ver o passo a passo", guiaHtml())}
     ${secao("e-numeros", "ti-book", "Como ler os números", "O que cada indicador do painel quer dizer", `<div class="painel"><dl class="glossario">${GLOSSARIO.map(([ic, termo, def]) => `<div><dt><i class="ti ${ic}" aria-hidden="true"></i>${termo}</dt><dd>${def}</dd></div>`).join("")}</dl></div>`)}
     ${!state.estrategia ? `<p class="note">A descrição completa da estratégia (objetivo, números do problema, classes e regras) ainda não foi cadastrada no banco.</p>` : ""}
   </div>`;
