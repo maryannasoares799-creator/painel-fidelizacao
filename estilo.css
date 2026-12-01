@@ -558,6 +558,9 @@ td.nowrap { white-space: nowrap; }
 #claudeTxt { width: 100%; min-height: 300px; resize: vertical; font: 12.5px/1.55 var(--mono); }
 .dlg .note i { color: var(--muted); }
 .dlg-sel { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.dlg-ia { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.dlg-ia .btn { padding-block: 6px; }
+.dlg-ia .btn[aria-pressed="true"] { background: var(--primaria-soft); border-color: var(--primaria); color: var(--primaria-ink); }
 @media (max-width: 640px) { .dlg-sel { grid-template-columns: 1fr; } }
 .acoes-cab { display: flex; flex-wrap: wrap; gap: 8px; }
 .carta-env { font-size: 13px; color: var(--ink-2); }

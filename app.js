@@ -1416,7 +1416,7 @@ function telaColdmail() {
   return `<div class="pilha">
     <div class="acoes">${state.podeEditar ? `<button type="button" class="btn" data-ir="cm-novo"><i class="ti ti-plus" aria-hidden="true"></i>Novo cold mail</button>` : ""}${ajuda('Os números do BillionMail podem mudar: abra o fornecedor e use "Editar" para atualizar.')}</div>
     ${periodoSel("cmMes", mes, mesesCm, "Mostra só os envios com data de disparo no mês escolhido: tamanho da base, números do BillionMail, respostas e orçamentos. A agenda e a lista de fornecedores continuam com todos os envios.")}
-    ${secao("h-cmt", "ti-chart-bar", "Resultado do e-mail", `${mes ? nomeMes(mes) + " · " : ""}Funil dos envios com números do BillionMail · o WhatsApp fica no ColdZap`, cmKpis(s, nForn, b), state.podeEditar ? `<span class="acoes-cab"><button type="button" class="btn secundario" data-claude="cm-comparar"><i class="ti ti-arrows-diff" aria-hidden="true"></i>Comparar envios</button><button type="button" class="btn secundario" data-claude="cm-analise"><i class="ti ti-sparkles" aria-hidden="true"></i>Analisar com o Claude</button></span>` : "")}
+    ${secao("h-cmt", "ti-chart-bar", "Resultado do e-mail", `${mes ? nomeMes(mes) + " · " : ""}Funil dos envios com números do BillionMail · o WhatsApp fica no ColdZap`, cmKpis(s, nForn, b), state.podeEditar ? `<span class="acoes-cab"><button type="button" class="btn secundario" data-claude="cm-comparar"><i class="ti ti-arrows-diff" aria-hidden="true"></i>Comparar envios</button><button type="button" class="btn secundario" data-claude="cm-analise"><i class="ti ti-sparkles" aria-hidden="true"></i>Analisar com IA</button></span>` : "")}
     <div class="grade-2">
       ${painel("h-cmf", "ti-filter", `Funil do cold mail ${ajuda("O funil conta só os envios que já têm os números do BillionMail lançados, para as taxas saírem certas. Por isso a base limpa aqui pode ser menor que a do cartão, que soma todos os envios do período.")}`, "Só o e-mail · envios com números", funil(instEtapas(s), "var(--f-cm)"))}
       ${painel("h-cma", "ti-calendar-event", "Agenda", agenda.length ? `${agenda.length} envio(s)` : "", agenda.length ? `<ul class="pendencias">${agenda.map((d) => { const k = cmSituacao(d).k;
@@ -1453,7 +1453,7 @@ function telaCmFornecedor(k) {
       ${ref.base_link && /^https?:\/\//.test(ref.base_link) ? `<div><dt>Base de disparo</dt><dd><a href="${esc(ref.base_link)}" target="_blank" rel="noopener">Abrir a base</a></dd></div>` : ""}
       <div class="largo"><dt>Produto</dt><dd>${esc(f.produto || "—")}</dd></div>
     </dl>
-    ${state.podeEditar ? `<div class="acoes"><button type="button" class="btn secundario" data-claude="forn:${esc(f.k)}"><i class="ti ti-sparkles" aria-hidden="true"></i>Pedir ao Claude</button><span class="note">Carta nova, follow-up${paresAB(f.envios.filter(cmEnviado)).length ? ", comparação do teste A/B" : ""} ou revisão de spam, já com os dados deste fornecedor.</span></div>` : ""}
+    ${state.podeEditar ? `<div class="acoes"><button type="button" class="btn secundario" data-claude="forn:${esc(f.k)}"><i class="ti ti-sparkles" aria-hidden="true"></i>Pedir à IA</button><span class="note">Carta nova, follow-up${paresAB(f.envios.filter(cmEnviado)).length ? ", comparação do teste A/B" : ""} ou revisão de spam, já com os dados deste fornecedor.</span></div>` : ""}
     ${secao("h-cmr", "ti-chart-bar", "Resultado do e-mail", "Envios com números do BillionMail", cmKpis(tot, null))}
     ${secao("h-cmv", "ti-mail-forward", "Envios", `${f.envios.length} envio(s)`, `<div class="envios">${f.envios.map(envio).join("")}</div>
       ${state.podeEditar ? `<button type="button" class="btn secundario" style="justify-self:start;margin-top:14px" data-ir="cm-novo:${esc(f.k)}"><i class="ti ti-plus" aria-hidden="true"></i>Novo envio deste fornecedor</button>` : ""}`)}
@@ -1503,6 +1503,36 @@ const orcDoForm = () => [...document.querySelectorAll("#orcLinhas .orc-linha")].
    O painel monta o pedido com os dados do fornecedor ou dos envios; a pessoa completa o que está entre
    colchetes, copia e cola no Claude (as skills de cold mail fazem o resto). Nenhum dado de lead entra no pedido. */
 const pctTxt = (a, b) => (b ? br(pct(a, b)) + "%" : "—");
+/* Para qual IA vai o pedido: "claude" usa as skills do time; "geral" (ChatGPT, Gemini…) leva as regras resumidas dentro do pedido.
+   A escolha fica guardada neste navegador. */
+let iaModo = (() => { try { return localStorage.getItem("painel.ia") === "geral" ? "geral" : "claude"; } catch (e) { return "claude"; } })();
+const naIA = (claude, geral) => (iaModo === "claude" ? claude : geral);
+const IA_CONTEXTO = "Contexto: cold mail B2B do Soluções Industriais, um marketplace B2B. Os e-mails saem pelo BillionMail para empresas que já cotaram algo na plataforma e oferecem o produto de um fornecedor cliente. Se você tiver o arquivo \"Regras do time · cold mail\", siga o arquivo.";
+const IA_REGRAS_CARTA = [
+  "- Carta atraente e de leitura dinâmica, em blocos: uma ideia por parágrafo de 1 ou 2 linhas. Nunca texto corrido.",
+  "- Parece e-mail de pessoa para pessoa, não propaganda: sem negrito, emoji, caixa alta, imagem ou botão.",
+  "- Saudação: \"Olá, {{ .Subscriber.name }}. Tudo bem?\" (variável do BillionMail). Não use outras variáveis.",
+  "- Ordem: saudação; remetente (\"Me chamo [Remetente] e faço parte da área de Novos Negócios do Soluções Industriais.\"); o motivo do contato, ligado ao que o lead já cotou ou ao segmento dele; a dor numa cena concreta; o fornecedor com uma credencial e 3 ou 4 itens em lista; uma pergunta de diagnóstico; um convite leve, sem compromisso; a linha \"Se preferir, também pode entrar em contato pelo WhatsApp:\" com \"Clique aqui.\" embaixo; a assinatura \"Novos Negócios | Soluções Industriais\".",
+  "- Um único gancho por carta, só com fatos verdadeiros. Ganchos do time: " + GANCHOS.flatMap(([, g]) => g).join(", ") + ".",
+  "- Nunca invente números, prazos, clientes nem histórico do lead.",
+  "- Assuntos curtos (até uns 50 caracteres), naturais, sem promessa nem urgência (nada de \"grátis\", \"urgente\", \"última chance\").",
+];
+const IA_REGRAS_FOLLOWUP = [
+  "- Só para quem não respondeu. Antes de enviar, tire da lista quem respondeu, os bounces, os descadastrados e quem marcou como spam.",
+  "- Follow-up 1, no 3º dia útil, em duas versões: para quem NÃO ABRIU, a mesma proposta com assunto novo e abertura reescrita, mais curta que a carta original; para quem ABRIU E NÃO RESPONDEU, uma retomada bem curta, com o mesmo assunto da carta original e uma pergunta fácil de responder.",
+  "- Follow-up 2, no 7º dia útil: um texto só, curto e educado, dizendo que é o último contato sobre o assunto.",
+  "- Em todos: \"Olá, {{ .Subscriber.name }}.\" na saudação, o mesmo remetente, o nome do fornecedor e o produto de novo, uma única pergunta e outro ângulo da dor, sem repetir frases da carta.",
+  "- Nunca use \"vi que você abriu meu e-mail\", \"ainda está aí?\", \"não recebi retorno\", \"Re:\" ou \"Fwd:\" falsos no assunto, preço, concorrente, anexo, imagem ou mais de um link.",
+];
+const IA_REGRAS_SPAM = [
+  "- Precisa parecer e-mail de pessoa para pessoa: texto simples, sem imagem, botão nem formatação pesada.",
+  "- No máximo um link (o do WhatsApp).",
+  "- Sem palavras de gatilho de spam (\"grátis\", \"urgente\", \"última chance\", \"promoção\"), sem CAIXA ALTA e sem excesso de exclamação.",
+  "- Assunto curto (até uns 50 caracteres), natural, sem promessa nem urgência falsa.",
+  "- Personalização certa: {{ .Subscriber.name }} no lugar e nenhum [colchete] sobrando.",
+  "- LGPD: o remetente se identifica (nome e Soluções Industriais), o motivo do contato é claro e ligado ao histórico do lead, e o link de descadastro do BillionMail está ativo no rodapé.",
+  "- A carta já foi aprovada: corrija só o que afeta a entrega.",
+];
 function linhaEnvioClaude(d, comFornecedor) {
   const s = instSomar([d]); const tem = temMetrica(d) && cmEnviado(d);
   const partes = [d.data_disparo ? fmtData(d.data_disparo) : "sem data", ...(comFornecedor ? [String(d.empresa || "").trim(), d.produto || ""] : []), baseNome(d)];
@@ -1516,7 +1546,7 @@ function linhaEnvioClaude(d, comFornecedor) {
 function pedidoCarta(f) {
   const envios = (f.envios || []).slice().sort((a, b) => (a.data_disparo || "").localeCompare(b.data_disparo || ""));
   return [
-    "Escreva um cold mail com a skill gerador-de-cold-mail.", "",
+    naIA("Escreva um cold mail com a skill gerador-de-cold-mail.", "Escreva um cold mail B2B seguindo as regras do time que estão no fim deste pedido."), "", ...naIA([], [IA_CONTEXTO, ""]),
     "SOLICITAÇÃO",
     `Fornecedor: ${f.empresa || "[preencher]"}`,
     `ID do cliente: ${f.chave || "[preencher]"}`,
@@ -1530,15 +1560,16 @@ function pedidoCarta(f) {
     `Solicitante: ${f.solicitante || "[preencher]"}`, "",
     "HISTÓRICO DESTE FORNECEDOR NO PAINEL",
     ...(envios.length ? envios.map((d) => linhaEnvioClaude(d)) : ["Primeiro envio deste fornecedor."]), "",
+    ...naIA([], ["REGRAS DO TIME (resumo)", ...IA_REGRAS_CARTA, ""]),
     "O QUE EU PRECISO",
-    "- A carta pronta para o BillionMail, com 2 ou 3 sugestões de assunto e o bloco \"Para o registro\".",
+    naIA("- A carta pronta para o BillionMail, com 2 ou 3 sugestões de assunto e o bloco \"Para o registro\".", "- A carta pronta para o BillionMail, com 2 ou 3 sugestões de assunto e o nome do gancho que você usou."),
     ...(envios.length ? ["- Use um gancho e um assunto diferentes dos envios anteriores."] : []),
   ].join("\n");
 }
 function pedidoFollowup(f, d) {
   const s = instSomar([d]); const tem = temMetrica(d);
   return [
-    "Monte o follow-up deste cold mail com a skill entregabilidade-cold-mail.", "",
+    naIA("Monte o follow-up deste cold mail com a skill entregabilidade-cold-mail.", "Monte o follow-up deste cold mail B2B seguindo as regras do time que estão no fim deste pedido."), "", ...naIA([], [IA_CONTEXTO, ""]),
     "ENVIO",
     `Fornecedor: ${f.empresa || ""}`,
     `Produto/serviço: ${f.produto || "[preencher]"}`,
@@ -1548,6 +1579,7 @@ function pedidoFollowup(f, d) {
     `Números: ${tem ? `${s.env} enviados · entregues ${pctTxt(s.entregues, s.env)} · lido ${pctTxt(s.abertos, s.entregues)} · cliques ${pctTxt(s.cliques, s.entregues)}` : "ainda sem os números do BillionMail"} · ${num(d.respostas) ?? 0} resposta(s) · ${num(d.orcamentos) ?? 0} orçamento(s)`, "",
     "CARTA ORIGINAL",
     d.carta || "[cole aqui a carta que foi enviada]", "",
+    ...naIA([], ["REGRAS DO TIME (resumo)", ...IA_REGRAS_FOLLOWUP, ""]),
     "O QUE EU PRECISO",
     "- O e-mail de follow-up, curto, com 2 sugestões de assunto.",
     "- Para quem mandar (quem abriu e não respondeu, ou quem não abriu) e quando.",
@@ -1555,20 +1587,21 @@ function pedidoFollowup(f, d) {
 }
 function pedidoSpam(f) {
   return [
-    "Revise o risco de spam desta carta antes do disparo, com a skill entregabilidade-cold-mail.", "",
+    naIA("Revise o risco de spam desta carta antes do disparo, com a skill entregabilidade-cold-mail.", "Revise o risco de spam desta carta de cold mail antes do disparo, seguindo os critérios do time que estão no fim deste pedido."), "", ...naIA([], [IA_CONTEXTO, ""]),
     `Fornecedor: ${f.empresa || "[preencher]"} · Produto/serviço: ${f.produto || "[preencher]"}`,
     "Assunto previsto: [cole o assunto]",
     "Remetente: [quem envia]", "",
     "CARTA",
     "[cole aqui a carta]", "",
+    ...naIA([], ["CRITÉRIOS DO TIME", ...IA_REGRAS_SPAM, ""]),
     "O QUE EU PRECISO",
-    "- Os pontos de risco e, se precisar, a carta corrigida.",
+    naIA("- Os pontos de risco e, se precisar, a carta corrigida.", "- O risco de spam (baixo, médio ou alto), o que está bom, os ajustes em ordem de importância e, se precisar, a carta corrigida."),
   ].join("\n");
 }
 function pedidoAnalise(lista, mes) {
   const s = cmTotais(lista); const ord = lista.slice().sort((a, b) => (a.data_disparo || "").localeCompare(b.data_disparo || ""));
   return [
-    "Analise os resultados dos cold mails abaixo e me dê insights para os próximos disparos.", "",
+    "Analise os resultados dos cold mails abaixo e me dê insights para os próximos disparos.", "", ...naIA([], [IA_CONTEXTO, ""]),
     `PERÍODO: ${mes ? nomeMes(mes) : "todos os meses"}`,
     `RESUMO: ${lista.length} envio(s) · ${s.n} com números do BillionMail · entregues ${pctTxt(s.entregues, s.env)} · lido ${pctTxt(s.abertos, s.entregues)} · cliques ${pctTxt(s.cliques, s.entregues)} · ${s.respostas} resposta(s) · ${s.orcamentos} orçamento(s) (${pctTxt(s.orcamentos, s.respostas)} das respostas)`, "",
     "ENVIOS (data · fornecedor · produto · base · assunto · números)",
@@ -1610,7 +1643,7 @@ function diferenca(a, b, titulo) {
 }
 function pedidoAB(f, a, b) {
   return [
-    "Compare as duas versões deste teste A/B de cold mail com a skill entregabilidade-cold-mail.", "",
+    naIA("Compare as duas versões deste teste A/B de cold mail com a skill entregabilidade-cold-mail.", "Compare as duas versões deste teste A/B de cold mail."), "", ...naIA([], [IA_CONTEXTO, ""]),
     `Fornecedor: ${f.empresa || ""}${f.chave ? " · ID " + f.chave : ""}`,
     `Produto/serviço: ${f.produto || "[preencher]"}`, "",
     ...blocoEnvio("VERSÃO A", a, false, "da versão A"), "",
@@ -1628,7 +1661,7 @@ function pedidoComparar(lista, i, j) {
   if (!a || !b) return "Escolha os dois envios nos campos acima.";
   if (a === b) return "Escolha dois envios diferentes nos campos acima.";
   return [
-    "Compare estes dois cold mails com a skill entregabilidade-cold-mail e me diga qual carta teve melhor desempenho e por quê.", "",
+    naIA("Compare estes dois cold mails com a skill entregabilidade-cold-mail e me diga qual carta teve melhor desempenho e por quê.", "Compare estes dois cold mails e me diga qual carta teve melhor desempenho e por quê."), "", ...naIA([], [IA_CONTEXTO, ""]),
     ...blocoEnvio("ENVIO 1", a, true, "do envio 1"), "",
     ...blocoEnvio("ENVIO 2", b, true, "do envio 2"), "",
     ...diferenca(a, b, "DIFERENÇA (envio 2 em relação ao envio 1)"),
@@ -1642,11 +1675,11 @@ function pedidoComparar(lista, i, j) {
 const rotEnvio = (d, comFornecedor) => `${d.data_disparo ? fmtData(d.data_disparo) : "Sem data"}${comFornecedor ? " · " + esc(String(d.empresa || "").trim()) : ""} · ${esc(baseNome(d))}`;
 let pedidoAtual = null;
 function abrirClaude(ref) {
-  let titulo = "Pedir ao Claude"; let tipos = []; let inicial = null;
+  let titulo = "Pedir à IA"; let tipos = []; let inicial = null;
   if (ref.startsWith("forn:")) {
     const f = cmFornecedores().find((x) => x.k === ref.slice(5)); if (!f) return;
     const enviados = f.envios.filter(cmEnviado).sort((a, b) => (b.data_disparo || "").localeCompare(a.data_disparo || ""));
-    titulo = `Pedir ao Claude · ${f.empresa}`;
+    titulo = `Pedir à IA · ${f.empresa}`;
     tipos = [{ k: "carta", rot: "Carta nova", ic: "ti-mail-plus", gerar: () => pedidoCarta(f) }];
     if (enviados.length) tipos.push({ k: "followup", rot: "Follow-up", ic: "ti-mail-forward", envios: enviados, gerar: (i = 0) => pedidoFollowup(f, enviados[i] || enviados[0]) });
     const pares = paresAB(enviados);
@@ -1654,7 +1687,7 @@ function abrirClaude(ref) {
     tipos.push({ k: "spam", rot: "Revisar risco de spam", ic: "ti-shield-check", gerar: () => pedidoSpam(f) });
   } else if (ref === "cm-analise" || ref === "cm-comparar") {
     const mes = state.cmMes; const lista = state.cm.filter((d) => !mes || (d.data_disparo || "").startsWith(mes));
-    titulo = "Pedir ao Claude · resultados do Cold mail";
+    titulo = "Pedir à IA · resultados do Cold mail";
     tipos = [{ k: "analise", rot: mes ? `Análise de ${nomeMes(mes)}` : "Análise de todos os meses", ic: "ti-chart-dots", gerar: () => pedidoAnalise(lista, mes) }];
     const env = state.cm.filter(cmEnviado).sort((a, b) => (b.data_disparo || "").localeCompare(a.data_disparo || ""));
     const forn = (d) => normChave(d.chave) || String(d.empresa || "").trim().toLowerCase();
@@ -1667,7 +1700,7 @@ function abrirClaude(ref) {
     const v = (k) => ($("c_" + k)?.value ?? "").trim();
     const chave = normChave(v("chave")); const base = chave ? cmFornecedores().find((x) => x.k === chave) : null;
     const f = { empresa: v("empresa"), chave: v("chave"), produto: v("produto"), solicitante: v("solicitante"), envios: base ? base.envios : [] };
-    titulo = `Pedir ao Claude${f.empresa ? " · " + f.empresa : ""}`;
+    titulo = `Pedir à IA${f.empresa ? " · " + f.empresa : ""}`;
     tipos = [{ k: "carta", rot: "Carta", ic: "ti-mail-plus", gerar: () => pedidoCarta(f) }];
   }
   if (!tipos.length) return;
@@ -1676,11 +1709,12 @@ function abrirClaude(ref) {
   if (!dlg) { dlg = document.createElement("dialog"); dlg.id = "claudeDlg"; dlg.className = "dlg"; document.body.appendChild(dlg); }
   dlg.innerHTML = `<div class="dlg-box">
     <div class="dlg-cab"><b><i class="ti ti-sparkles" aria-hidden="true"></i>${esc(titulo)}</b><button type="button" class="linkbtn" data-claude-fechar="1" aria-label="Fechar"><i class="ti ti-x" aria-hidden="true"></i></button></div>
-    <p class="note">O painel monta o pedido com os dados que já estão aqui. Complete o que estiver entre colchetes, copie e cole no Claude.</p>
+    <div class="dlg-ia" role="group" aria-label="Onde você vai usar o pedido"><span class="note">Vou usar no:</span><button type="button" class="btn secundario" data-ia-modo="claude">Claude</button><button type="button" class="btn secundario" data-ia-modo="geral">ChatGPT ou outra IA</button></div>
+    <p class="note" id="claudeNota"></p>
     ${tipos.length > 1 ? `<div class="dlg-tipos" role="group" aria-label="O que pedir">${tipos.map((x) => `<button type="button" class="btn secundario" data-claude-tipo="${x.k}" aria-pressed="${x.k === pedidoAtual.atual}"><i class="ti ${x.ic}" aria-hidden="true"></i>${x.rot}</button>`).join("")}</div>` : ""}
     <div id="claudeEnvioBox"></div>
     <label class="campo" for="claudeTxt">Pedido<textarea id="claudeTxt" rows="16" spellcheck="false"></textarea></label>
-    <div class="acoes"><button type="button" class="btn" data-claude-copiar="abrir"><i class="ti ti-external-link" aria-hidden="true"></i>Copiar e abrir o Claude</button><button type="button" class="btn secundario" data-claude-copiar="so"><i class="ti ti-copy" aria-hidden="true"></i>Só copiar</button><span class="status-line" id="claudeMsg" role="status"></span></div>
+    <div class="acoes"><button type="button" class="btn" data-claude-copiar="abrir" id="claudeAbrir"><i class="ti ti-external-link" aria-hidden="true"></i>Copiar e abrir o Claude</button><button type="button" class="btn secundario" data-claude-copiar="so"><i class="ti ti-copy" aria-hidden="true"></i>Só copiar</button><span class="status-line" id="claudeMsg" role="status"></span></div>
     <p class="note"><i class="ti ti-lock" aria-hidden="true"></i> Dados de leads (nome, e-mail e telefone) nunca entram no pedido.</p>
   </div>`;
   preencherClaude();
@@ -1695,14 +1729,18 @@ function preencherClaude() {
   if (box) box.innerHTML = tp.duplo ? `<div class="dlg-sel">${sel("claudeEnvio", "Envio 1", pedidoAtual.envio)}${sel("claudeEnvio2", "Envio 2", pedidoAtual.envio2)}</div>` : ops.length > 1 ? sel("claudeEnvio", tp.rotSel || "Envio", pedidoAtual.envio) : "";
   $("claudeTxt").value = tp.gerar(pedidoAtual.envio, pedidoAtual.envio2);
   document.querySelectorAll("[data-claude-tipo]").forEach((b) => b.setAttribute("aria-pressed", b.dataset.claudeTipo === pedidoAtual.atual ? "true" : "false"));
+  document.querySelectorAll("[data-ia-modo]").forEach((b) => b.setAttribute("aria-pressed", b.dataset.iaModo === iaModo ? "true" : "false"));
+  const nota = $("claudeNota"); if (nota) nota.textContent = naIA("O painel monta o pedido com os dados que já estão aqui. Complete o que estiver entre colchetes, copie e cole no Claude (as skills do time fazem o resto).",
+    "O pedido já leva as regras do time resumidas. Complete o que estiver entre colchetes e cole no ChatGPT (ou em outra IA). Para cartas, use o Projeto que tem o arquivo \"Regras do time · cold mail\".");
+  const ab = $("claudeAbrir"); if (ab) ab.innerHTML = `<i class="ti ti-external-link" aria-hidden="true"></i>${naIA("Copiar e abrir o Claude", "Copiar e abrir o ChatGPT")}`;
   const m = $("claudeMsg"); if (m) m.textContent = "";
 }
 async function copiarClaude(abrir) {
   const txt = $("claudeTxt"); const m = $("claudeMsg");
   let ok = false;
   try { await navigator.clipboard.writeText(txt.value); ok = true; } catch (e) { txt.select(); try { ok = document.execCommand("copy"); } catch (e2) { ok = false; } }
-  if (m) m.textContent = ok ? (abrir ? "Copiado. No Claude, cole com Ctrl+V." : "Copiado.") : "Não consegui copiar: selecione o texto e copie com Ctrl+C.";
-  if (ok && abrir) window.open("https://claude.ai/new", "_blank", "noopener");
+  if (m) m.textContent = ok ? (abrir ? `Copiado. No ${naIA("Claude", "ChatGPT")}, cole com Ctrl+V.` : "Copiado.") : "Não consegui copiar: selecione o texto e copie com Ctrl+C.";
+  if (ok && abrir) window.open(naIA("https://claude.ai/new", "https://chatgpt.com/"), "_blank", "noopener");
 }
 const opcoesGancho = (sel) => {
   const todos = GANCHOS.flatMap(([, g]) => g); const extra = sel && !todos.includes(sel) ? `<option selected>${esc(sel)}</option>` : "";
@@ -1721,7 +1759,7 @@ function telaCmForm(id, chavePre) {
   const pctv = (v) => (v != null && v !== "" ? br(v) : "");
   const voltar = !novo ? `cmf:${esc(normChave(d.chave) || "sem-id:" + String(d.empresa || "").trim().toLowerCase())}` : base ? `cmf:${esc(base.k)}` : "coldmail";
   return `<form id="cmForm" class="form" data-id="${esc(id || "")}" data-voltar="${voltar}" novalidate>
-    ${state.podeEditar ? `<div class="acoes"><button type="button" class="btn secundario" data-claude="form"><i class="ti ti-sparkles" aria-hidden="true"></i>Pedir a carta ao Claude</button><span class="note">Usa o fornecedor, o ID, o produto e o solicitante preenchidos abaixo.</span></div>` : ""}
+    ${state.podeEditar ? `<div class="acoes"><button type="button" class="btn secundario" data-claude="form"><i class="ti ti-sparkles" aria-hidden="true"></i>Pedir a carta à IA</button><span class="note">Usa o fornecedor, o ID, o produto e o solicitante preenchidos abaixo.</span></div>` : ""}
     <fieldset><legend>Fornecedor e envio</legend><div class="campos">
       ${f("empresa", "Fornecedor", "text", String(d.empresa || "").trim(), ' required autocomplete="off"')}
       ${f("chave", "ID do cliente", "text", String(d.chave || "").replace(/\.0$/, ""), ' placeholder="ex.: 26-40549-1"')}
@@ -2440,6 +2478,7 @@ document.addEventListener("click", (ev) => {
   const cla = ev.target.closest("[data-claude]"); if (cla) return abrirClaude(cla.dataset.claude);
   const clt = ev.target.closest("[data-claude-tipo]"); if (clt) { pedidoAtual.atual = clt.dataset.claudeTipo; pedidoAtual.envio = 0; pedidoAtual.envio2 = null; return preencherClaude(); }
   const clc = ev.target.closest("[data-claude-copiar]"); if (clc) return copiarClaude(clc.dataset.claudeCopiar === "abrir");
+  const iam = ev.target.closest("[data-ia-modo]"); if (iam) { iaModo = iam.dataset.iaModo === "geral" ? "geral" : "claude"; try { localStorage.setItem("painel.ia", iaModo); } catch (e) {} return preencherClaude(); }
   if (ev.target.closest("[data-claude-fechar]")) return $("claudeDlg")?.close();
   const oir = ev.target.closest("[data-orc-ir]");
   if (oir) {
