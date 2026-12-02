@@ -877,14 +877,18 @@ function czSituacao(d, m = czMetricas(d)) {
   return { k: "atrasado", chip: `<span class="chip bad">Atrasado · ${m.pendentes} sem envio</span>` };
 }
 const czProgresso = (m) => progresso([["Enviados", m.enviados, "seg-ok"], ["Número não existe", m.nao_existe, "seg-bad"], ["Sem envio", m.pendentes, "seg-neutro"]], m.total);
-/* Lista do ColdZap com a busca (fornecedor, ID, produto, quem envia ou data). Os números do topo continuam sendo de todas as listas. */
+/* Lista do ColdZap com a busca (fornecedor, ID, produto, quem envia ou data). Com um mês escolhido, só as listas com data naquele mês;
+   "Todos os meses" mostra todas. */
 function czFiltradasLista() {
-  const todas = [...state.cz].sort((a, b) => (b.data || "").localeCompare(a.data || ""));
+  const mes = state.czMes;
+  const todas = state.cz.filter((d) => !mes || String(d.data || "").startsWith(mes)).sort((a, b) => (b.data || "").localeCompare(a.data || ""));
   return { todas, ds: todas.filter((d) => bateBusca(state.czBuscaLista, [d.empresa, d.chave, d.produto, d.remetente, d.solicitante, fmtData(d.data)])) };
 }
-const czContagemLista = ({ todas, ds }) => (state.czBuscaLista.trim() ? `${ds.length} de ${todas.length} lista(s)` : `${todas.length} lista(s) · mais recentes primeiro`);
-function czListaHtml({ ds }) {
-  if (!ds.length) return vazio("ti-search-off", "Nenhuma lista encontrada.", `Nada com “${esc(state.czBuscaLista.trim())}”. Confira o nome ou busque pelo ID do cliente.`);
+const czContagemLista = ({ todas, ds }) => { const noMes = state.czMes ? ` em ${nomeMes(state.czMes).toLowerCase()}` : "";
+  return state.czBuscaLista.trim() ? `${ds.length} de ${todas.length} lista(s)${noMes}` : `${todas.length} lista(s)${noMes} · mais recentes primeiro`; };
+function czListaHtml({ todas, ds }) {
+  if (!todas.length && state.czMes) return vazio("ti-calendar-off", `Nenhuma lista em ${nomeMes(state.czMes).toLowerCase()}.`, "Escolha outro mês ou “Todos os meses” no Período.");
+  if (!ds.length) return vazio("ti-search-off", "Nenhuma lista encontrada.", `Nada com “${esc(state.czBuscaLista.trim())}”${state.czMes ? ` em ${nomeMes(state.czMes).toLowerCase()}` : ""}. Confira o nome, busque pelo ID do cliente ou escolha “Todos os meses”.`);
   if (state.vista === "lista") return `<div class="linhas">${ds.map((d) => { const m = czMetricas(d); return fileira("cz", `czd:${esc(d.id)}`, esc(d.empresa), `${esc(d.chave || "")}${d.produto ? " · " + esc(d.produto) : ""}`,
       czSituacao(d, m).chip,
       [[`${m.enviados}/${m.total}`, "enviados"], [`${br(pct(m.respostas, m.enviados))}%`, "resposta"], [m.orcamentos, "orçamentos"]]); }).join("")}</div>`;
@@ -904,14 +908,14 @@ function telaColdzap() {
   cab("ColdZap", "A parte da base de um cold mail por fornecedor que vai pelo WhatsApp, enviada à mão. Cada lista mostra lead a lead quem recebeu, quem respondeu e quais respostas viraram orçamento.");
   if (!state.carregado.cz) return carregando();
   const ds = [...state.cz].sort((a, b) => (b.data || "").localeCompare(a.data || ""));
-  /* Período: resultado, funil e andamento só com as listas do mês; a lista por fornecedor continua com todas. */
+  /* Período: resultado, funil, andamento e a lista por fornecedor só com as listas do mês. */
   const mes = state.czMes; const doMes = (m) => ds.filter((d) => !m || (d.data || "").startsWith(m));
   const dsMes = doMes(mes); const tot = czSomar(dsMes.map(czMetricas));
   const antL = mes ? doMes(mesAnterior(mes)) : [];
   const extra = vsMes(mes, tot.total, antL.length ? czSomar(antL.map(czMetricas)).total : null);
   return `<div class="pilha">
     ${czPodeCriar() ? `<div class="acoes"><button type="button" class="btn" data-ir="cz-nova"><i class="ti ti-plus" aria-hidden="true"></i>Nova lista</button><span class="note">Suba a planilha com os leads do WhatsApp e o painel monta a lista.</span></div>` : ""}
-    ${ds.length ? periodoSel("czMes", mes, mesesDe(ds.map((d) => d.data)), "Mostra só as listas com data no mês escolhido. A base de cada lista são os leads separados para o WhatsApp. A lista por fornecedor continua com todas.") : ""}
+    ${ds.length ? periodoSel("czMes", mes, mesesDe(ds.map((d) => d.data)), "Mostra só as listas com data no mês escolhido, inclusive na lista por fornecedor. A base de cada lista são os leads separados para o WhatsApp.") : ""}
     ${secao("h-zt", "ti-chart-bar", mes ? "Listas do período" : "Todas as listas", `${mes ? nomeMes(mes) + " · " : ""}${dsMes.length} lista(s) de WhatsApp`, czKpis(tot, extra), state.podeEditar && dsMes.length ? `<button type="button" class="btn secundario" data-claude="cz-analise"><i class="ti ti-sparkles" aria-hidden="true"></i>Analisar com IA</button>` : "")}
     <div class="grade-2">
       ${painel("h-zf", "ti-filter", "Funil do ColdZap", mes ? nomeMes(mes) : "Todas as listas", funil(czEtapas(tot), "var(--f-cz)"))}
@@ -1496,10 +1500,17 @@ const semAcento = (t) => String(t ?? "").normalize("NFD").replace(/[\u0300-\u036
 const bateBusca = (q, vals) => { const x = semAcento(q); return !x || vals.some((v) => semAcento(v).includes(x)); };
 const barraBusca = (id, valor, ph, contagem) => `<div class="busca-barra"><label class="busca-campo" for="${id}"><i class="ti ti-search" aria-hidden="true"></i><input type="search" id="${id}" value="${esc(valor)}" placeholder="${ph}" aria-label="${ph}" autocomplete="off"></label><span class="note" id="${id}Cont" role="status">${contagem}</span></div>`;
 const cmBate = (d) => bateBusca(state.cmBusca, [d.empresa, String(d.chave || "").replace(/\.0$/, ""), d.produto, d.solicitante, d.assunto, fmtData(d.data_disparo)]);
-function cmFiltrados() { const todos = cmFornecedores(); return { todos, forn: todos.filter((f) => f.envios.some(cmBate)) }; }
-const cmContagem = ({ todos, forn }) => (state.cmBusca.trim() ? `${forn.length} de ${todos.length} fornecedor(es)` : `${todos.length} fornecedor(es) · mais recentes primeiro`);
-function cmListaHtml({ forn }) {
-  if (!forn.length) return vazio("ti-search-off", "Nenhum fornecedor encontrado.", `Nada com “${esc(state.cmBusca.trim())}”. Confira o nome ou busque pelo ID do cliente.`);
+/* Com um mês escolhido, a lista mostra só os envios com disparo naquele mês (um fornecedor com A e B em meses diferentes aparece
+   só com o envio do mês). "Todos os meses" mostra todos. */
+function cmFiltrados() {
+  const mes = state.cmMes; const todos = cmFornecedores(mes ? state.cm.filter((d) => String(d.data_disparo || "").startsWith(mes)) : state.cm);
+  return { todos, forn: todos.filter((f) => f.envios.some(cmBate)) };
+}
+const cmContagem = ({ todos, forn }) => { const noMes = state.cmMes ? ` em ${nomeMes(state.cmMes).toLowerCase()}` : "";
+  return state.cmBusca.trim() ? `${forn.length} de ${todos.length} fornecedor(es)${noMes}` : `${todos.length} fornecedor(es)${noMes} · mais recentes primeiro`; };
+function cmListaHtml({ todos, forn }) {
+  if (!todos.length && state.cmMes) return vazio("ti-calendar-off", `Nenhum envio em ${nomeMes(state.cmMes).toLowerCase()}.`, "Escolha outro mês ou “Todos os meses” no Período.");
+  if (!forn.length) return vazio("ti-search-off", "Nenhum fornecedor encontrado.", `Nada com “${esc(state.cmBusca.trim())}”${state.cmMes ? ` em ${nomeMes(state.cmMes).toLowerCase()}` : ""}. Confira o nome, busque pelo ID do cliente ou escolha “Todos os meses”.`);
   return state.vista === "lista" ? cmTabelaForn(forn) : `<div class="grid-cards">${forn.map(cmCardForn).join("")}</div>`;
 }
 const cmBuscaBarra = (fl) => `<div class="busca-barra"><label class="busca-campo" for="cmBusca"><i class="ti ti-search" aria-hidden="true"></i><input type="search" id="cmBusca" value="${esc(state.cmBusca)}" placeholder="Buscar por fornecedor, ID do cliente ou produto" aria-label="Buscar fornecedor" autocomplete="off"></label><span class="note" id="cmContagem" role="status">${cmContagem(fl)}</span></div>`;
@@ -1526,7 +1537,7 @@ function telaColdmail() {
     .sort((a, b) => (a.data_disparo || "9999").localeCompare(b.data_disparo || "9999"));
   return `<div class="pilha">
     <div class="acoes">${state.podeEditar ? `<button type="button" class="btn" data-ir="cm-novo"><i class="ti ti-plus" aria-hidden="true"></i>Novo cold mail</button>` : ""}${ajuda('Os números do BillionMail podem mudar: abra o fornecedor e use "Editar" para atualizar.')}</div>
-    ${periodoSel("cmMes", mes, mesesCm, "Mostra só os envios com data de disparo no mês escolhido: tamanho da base, números do BillionMail, respostas e orçamentos. A agenda e a lista de fornecedores continuam com todos os envios.")}
+    ${periodoSel("cmMes", mes, mesesCm, "Mostra só os envios com data de disparo no mês escolhido: números do BillionMail, respostas, orçamentos e a lista de fornecedores. A agenda continua com tudo o que está pendente.")}
     ${secao("h-cmt", "ti-chart-bar", "Resultado do e-mail", `${mes ? nomeMes(mes) + " · " : ""}Funil dos envios com números do BillionMail · o WhatsApp fica no ColdZap`, cmKpis(s, nForn, b), state.podeEditar ? `<span class="acoes-cab"><button type="button" class="btn secundario" data-claude="cm-comparar"><i class="ti ti-arrows-diff" aria-hidden="true"></i>Comparar envios</button><button type="button" class="btn secundario" data-claude="cm-analise"><i class="ti ti-sparkles" aria-hidden="true"></i>Analisar com IA</button></span>` : "")}
     <div class="grade-2">
       ${painel("h-cmf", "ti-filter", `Funil do cold mail ${ajuda("O funil conta só os envios que já têm os números do BillionMail lançados, para as taxas saírem certas. Por isso a base limpa aqui pode ser menor que a do cartão, que soma todos os envios do período.")}`, "Só o e-mail · envios com números", funil(instEtapas(s), "var(--f-cm)"))}
@@ -2134,6 +2145,7 @@ const GUIA_PAINEL = [
   ["Rotina dos disparos", [
     { ic: "ti-layout-dashboard", titulo: "Visão geral e pendências", serve: "O resumo das quatro frentes e o que falta fazer.", ir: "geral", rotIr: "Abrir a Visão geral", passos: [
       "Escolha o <b>Período</b> para ver um mês e comparar com o anterior.",
+      "O <b>Resumo do mês</b> conta em poucas linhas de onde vieram os orçamentos, qual canal e qual e-mail responderam mais e o que precisa de atenção.",
       "<b>Pendências</b> mostra o que está atrasado: números do BillionMail para lançar, leads sem envio marcado, bounce alto.",
       "<b>Salvar em PDF</b> leva os números para uma reunião (quem tem permissão também baixa em Excel)."] },
     { ic: "ti-mail-forward", titulo: "Registrar um cold mail", serve: "Cada envio por fornecedor, do pedido ao resultado.", ir: "coldmail", rotIr: "Abrir o Cold mail", passos: [
@@ -2285,6 +2297,45 @@ function evolucao(mesSel) {
       ${melhor.total ? `<span class="note">Melhor mês: <b>${nomeMes(melhor.m)}</b>, com ${melhor.total} orçamento(s)</span>` : ""}</div></div>`);
 }
 /* Meta de orçamentos do mês (das quatro frentes, contados no mês do disparo). Fica em pastas/_metas. */
+/* Resumo do mês: frases que o próprio painel escreve a partir dos números (sem IA, sem custo, nada sai do painel).
+   Sem mês escolhido, usa o mês mais recente que já tem mensagens enviadas. */
+function blocoResumo(mesSel) {
+  const mes = mesSel || mesesGeral().find((m) => totaisFrentes(m).enviados > 0); if (!mes) return "";
+  const t = totaisFrentes(mes); if (!t.enviados) return "";
+  const ls = linhasFrentes(mes); const soma = (arr, k) => arr.reduce((a, l) => a + (l[k] || 0), 0);
+  const itens = [];
+  /* 1. De onde vieram os orçamentos */
+  const porFrente = [["Reativação", ls[0].orc + ls[1].orc], ["Institucional", ls[2].orc], ["Cold mail", ls[3].orc], ["ColdZap", ls[4].orc]].filter(([, n]) => n > 0).sort((a, b) => b[1] - a[1]);
+  if (!porFrente.length) itens.push({ ic: "ti-file-invoice", t: "Nenhum orçamento marcado ainda nos disparos do mês." });
+  else if (porFrente.length === 1) itens.push({ ic: "ti-file-invoice", t: `Todos os ${porFrente[0][1]} orçamentos vieram de <b>${porFrente[0][0]}</b>.` });
+  else itens.push({ ic: "ti-file-invoice", t: `<b>${porFrente[0][0]}</b> trouxe ${porFrente[0][1]} dos ${t.orcamentos} orçamentos (${br(pct(porFrente[0][1], t.orcamentos))}%), seguido de ${porFrente.slice(1).map(([f, n]) => `${f} (${n})`).join(", ")}.` });
+  /* 2. Canal: taxa de resposta sobre as mensagens enviadas */
+  const em = ls.filter((l) => l.canal === "E-mail"); const wa = ls.filter((l) => l.canal === "WhatsApp");
+  const eEnv = soma(em, "env"); const wEnv = soma(wa, "env");
+  if (eEnv && wEnv) { const te = pct(soma(em, "resp"), eEnv); const tw = pct(soma(wa, "resp"), wEnv); const x = te ? tw / te : 0;
+    itens.push({ ic: "ti-arrows-split", t: `Taxa de resposta: <b>${br(tw)}%</b> no WhatsApp e <b>${br(te)}%</b> no e-mail${x >= 1.5 ? `: a do WhatsApp foi ${br(x >= 10 ? Math.round(x) : Math.round(x * 10) / 10)}x a do e-mail` : te > tw * 1.5 ? ": o e-mail respondeu melhor" : ""}.` }); }
+  /* 3. Melhor e-mail do mês e 4. gancho que mais respondeu (só envios com números da plataforma) */
+  const doMes = enviosEstudo().filter((e) => String(e.data).startsWith(mes) && e.ent > 0);
+  const bons = doMes.filter((e) => e.ent >= 100);
+  if (bons.length > 1) { const b = [...bons].sort((a, z) => pct(z.resp, z.ent) - pct(a.resp, a.ent) || z.orc - a.orc)[0];
+    if (b.resp) itens.push({ ic: "ti-trophy", t: `Melhor e-mail: <b>${esc(b.nome)}</b> (${[b.sub, FRENTE_GANCHO[b.f]].filter(Boolean).map(esc).join(", ")}), com ${br(pct(b.resp, b.ent))}% de resposta${b.orc ? ` e ${b.orc} orçamento(s)` : ""}.`, ir: b.ir }); }
+  const com = doMes.filter((e) => e.gancho);
+  const gs = [...new Set(com.map((e) => e.gancho))].map((g) => ({ g, ...ganchoNums(com.filter((e) => e.gancho === g)) })).sort((a, b) => b.resp - a.resp);
+  if (gs.length > 1 && gs[0].nResp) itens.push({ ic: "ti-fish-hook", t: `Gancho com mais resposta: <b>${esc(gs[0].g)}</b>, ${br(gs[0].resp)}% contra ${br(gs[gs.length - 1].resp)}% de ${esc(gs[gs.length - 1].g)}${gs[0].n < 3 || gs[0].nResp < 5 ? " (pouco volume: trate como pista)" : ""}.`, ir: "ganchos" });
+  /* 5. O que precisa de atenção: bounce alto e leitura baixa */
+  const comNum = [...state.cm.map((d) => ({ d, ir: `cmf:${cmK(d)}` })), ...state.inst.map((d) => ({ d, ir: `inst:${d.id}` }))].filter((x) => String(x.d.data_disparo || "").startsWith(mes));
+  const bounce = comNum.filter((x) => saudeEnvio(x.d).some((a) => a.nivel === "bad"));
+  const leitura = comNum.filter((x) => saudeEnvio(x.d).some((a) => a.t.startsWith("Leitura")));
+  if (bounce.length) itens.push({ ic: "ti-alert-triangle", alerta: true, t: `${bounce.length} envio(s) com bounce acima de 5%: limpe a base antes do próximo disparo.`, ir: bounce[0].ir });
+  if (leitura.length) itens.push({ ic: "ti-mail-opened", alerta: true, t: `${leitura.length} envio(s) com leitura abaixo de 20%: revise o assunto e a entregabilidade.`, ir: leitura[0].ir });
+  if (!bounce.length && !leitura.length && comNum.some((x) => temMetrica(x.d))) itens.push({ ic: "ti-circle-check", t: "Nenhum envio com bounce alto ou leitura baixa." });
+  /* 6. Retorno dos fornecedores sobre os orçamentos detalhados (só quem opera vê o detalhe) */
+  if (state.podeEditar && state.orcOk) { const ids = new Set(t.cs.map((d) => d.id)); const os = (state.orcs || []).filter((o) => ids.has(o.envio));
+    if (os.length) { const fe = os.filter((o) => o.situacao === "fechou").length; const ng = os.filter((o) => o.situacao === "negociacao").length; const ag = os.filter((o) => !o.situacao).length;
+      itens.push({ ic: "ti-briefcase", t: `Dos ${os.length} orçamentos detalhados do cold mail, ${fe} ${fe === 1 ? "fechou" : "fecharam"}, ${ng} em negociação e ${ag} aguardando retorno do fornecedor.` }); } }
+  return painel("h-res", "ti-notes", `Resumo de ${nomeMes(mes).toLowerCase()}`, mesSel ? "Lido pelo painel a partir dos números" : "Mês mais recente com envios · lido pelo painel a partir dos números",
+    `<ul class="resumo">${itens.map((x) => `<li${x.alerta ? ' class="alerta"' : ""}><i class="ti ${x.ic}" aria-hidden="true"></i><span>${x.t}${x.ir ? ` <button type="button" class="linkbtn" data-ir="${esc(x.ir)}">Ver</button>` : ""}</span></li>`).join("")}</ul>`);
+}
 function blocoMeta(mesSel) {
   const mes = mesSel || hojeLocal().slice(0, 7); const nome = nomeMes(mes).toLowerCase();
   const meta = num(state.metas?.orcamentos?.[mes]); const feito = totaisFrentes(mes).orcamentos;
@@ -2343,6 +2394,7 @@ function telaGeral() {
       <div class="hero-acoes"><button type="button" class="btn claro" data-ir="estrategia"><i class="ti ti-route" aria-hidden="true"></i>Entender a estratégia</button></div>
     </section>
     ${blocoMeta(mes)}
+    ${blocoResumo(mes)}
     <div class="grade-2">
       ${painel("h-fc", "ti-filter", `Funil consolidado ${ajuda("Cold mail e ColdZap são canais separados da mesma campanha: a base de cada fornecedor é dividida, com 20 a 30 leads pelo WhatsApp (ColdZap) e o restante pelo e-mail (Cold mail).")}`, mes ? `As quatro frentes · ${nomeMes(mes)}` : "As quatro frentes somadas", funil([
         { nome: "Enviadas", icone: "ti-send", v: t.enviados }, { nome: "Respostas", icone: "ti-message-circle", v: t.respostas }, { nome: "Orçamentos", icone: "ti-file-invoice", v: t.orcamentos },
