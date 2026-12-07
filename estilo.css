@@ -593,6 +593,25 @@ td.nowrap { white-space: nowrap; }
 .orc-tabela :is(td, th) { padding: 8px 10px; }
 .orc-tabela th { white-space: normal; vertical-align: bottom; }
 .orc-tabela td:is(.c-data, .c-id_orcamento, .c-email, .c-telefone, .c-regiao, .c-perfil) { white-space: nowrap; }
+/* Orçamentos: todos juntos (tela própria) */
+.orc-todos table { font-size: 13px; }
+.orc-todos :is(td, th) { padding: 9px 10px; vertical-align: top; }
+.orc-todos th { white-space: normal; vertical-align: bottom; }
+.orc-todos td:is(.c-data, .c-nowrap) { white-space: nowrap; }
+.orc-todos .who { min-width: 150px; }
+.orc-todos .who .linkbtn { font-weight: 600; text-align: left; padding: 0; }
+.orc-todos .who small { word-break: normal; }
+.orc-todos .pedido { color: var(--ink-2); min-width: 160px; max-width: 220px; }
+.orc-todos .c-contato { min-width: 180px; }
+.orc-todos .c-contato b { display: block; font-weight: 600; }
+.orc-todos .c-contato a { white-space: nowrap; display: block; max-width: 230px; overflow: hidden; text-overflow: ellipsis; margin-top: 2px; font-size: 12.5px; }
+.orc-todos :is(.c-contato, .c-reg) small { display: block; color: var(--muted); font-size: 12px; white-space: nowrap; margin-top: 2px; }
+.orc-todos .c-reg { white-space: nowrap; }
+/* a Situação fica sempre à vista, mesmo quando a tabela rola para o lado */
+.orc-todos .c-sit { position: sticky; right: 0; background: var(--surface); box-shadow: -1px 0 0 var(--line-soft); }
+.orc-todos th.c-sit { background: var(--surface-2); }
+.orc-todos tbody tr:hover td.c-sit { background: color-mix(in srgb, var(--primaria-soft) 50%, var(--surface)); }
+.orc-todos .c-data .tag { display: flex; width: fit-content; margin-top: 5px; font-size: 11px; padding: 1px 8px; }
 .analise-nota { display: flex; gap: 8px; align-items: flex-start; font-size: 13px; color: var(--ink-2); background: var(--surface-2); border: 1px dashed var(--line); border-radius: 10px; padding: 10px 14px; }
 .analise-nota i { color: var(--primaria); font-size: 16px; margin-top: 1px; }
 .de-para-linha small, .segmento li small { display: block; font: 500 11.5px var(--mono); color: var(--primaria-ink); margin-top: 3px; }
