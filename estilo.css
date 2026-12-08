@@ -432,6 +432,7 @@ select.st-interessado, select.env-enviado { background: var(--ok-soft); color: v
 select.st-sem_interesse { background: var(--neutro-soft); color: var(--ink-2); border-color: color-mix(in srgb, var(--neutro) 50%, var(--line)); }
 select.st-saiu, select.env-nao_existe { background: var(--bad-soft); color: var(--bad); border-color: color-mix(in srgb, var(--bad) 50%, var(--line)); }
 input.obs { width: 170px; }
+input.orc-id { display: block; width: 128px; margin-top: 6px; padding: 5px 8px; font-size: 12.5px; }
 label.check { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; white-space: nowrap; cursor: pointer; }
 .empty { background: var(--surface); border: 1px dashed var(--line); border-radius: var(--raio); padding: 26px; text-align: center; color: var(--muted); display: grid; gap: 6px; justify-items: center; }
 .empty > i { font-size: 26px; color: color-mix(in srgb, var(--primaria) 70%, var(--muted)); }
