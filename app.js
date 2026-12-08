@@ -1614,13 +1614,25 @@ function orcBloco(envioId) {
   if (!state.podeEditar) return "";
   if (state.orcErro) return `<p class="analise-nota orc-aviso"><i class="ti ti-lock" aria-hidden="true"></i>O detalhe dos orçamentos ainda não está liberado no banco do painel. Falta publicar a regra nova do Firestore.</p>`;
   const valores = (k) => [...new Set((state.orcs || []).map((o) => String(o[k] || "").trim()).filter(Boolean))].sort();
-  return `<div class="orc-bloco"><div class="orc-cab"><b><i class="ti ti-file-invoice" aria-hidden="true"></i>Detalhe dos orçamentos</b>
+  const pronto = !!state.carregado.orc;
+  return `<div class="orc-bloco" data-envio="${esc(envioId || "")}" data-orc-pronto="${pronto ? 1 : 0}"><div class="orc-cab"><b><i class="ti ti-file-invoice" aria-hidden="true"></i>Detalhe dos orçamentos</b>
       <span class="note">Um por lead. Dica: copie a linha da planilha (Data, ID, Produto/Serviço…) e cole no campo Data, que o painel preenche os outros campos. Ao salvar, o número de Orçamentos acompanha a lista.</span>
       <span class="note">Canal: deixe E-mail. Use WhatsApp só quando o pedido veio pelo WhatsApp e o fornecedor não tem lista no ColdZap (com lista, marque o lead lá).</span></div>
+    ${!pronto && envioId ? `<p class="note orc-carregando"><i class="ti ti-loader-2" aria-hidden="true"></i> Carregando os orçamentos deste envio…</p>` : ""}
     <div id="orcLinhas" class="orc-linhas">${orcsDoEnvio(envioId).map(orcLinha).join("")}</div>
     <button type="button" class="btn secundario" style="justify-self:start" data-orc-add="1"><i class="ti ti-plus" aria-hidden="true"></i>Adicionar orçamento</button>
     <datalist id="orcPerfis">${valores("perfil").map((v) => `<option value="${esc(v)}">`).join("")}</datalist>
     <datalist id="orcRegioes">${valores("regiao").map((v) => `<option value="${esc(v)}">`).join("")}</datalist></div>`;
+}
+/* Formulário do envio aberto antes de os orçamentos chegarem do banco (link direto ou página recarregada):
+   quando chegam, o bloco é refeito com eles. As linhas novas que a pessoa já tinha começado continuam, no fim. */
+function orcBlocoVivo() {
+  const b = document.querySelector('.orc-bloco[data-orc-pronto="0"]'); if (!b || !state.carregado.orc) return;
+  const novas = [...b.querySelectorAll("#orcLinhas .orc-linha")].filter((l) => !l.dataset.orc);
+  const t = document.createElement("div"); t.innerHTML = orcBloco(b.dataset.envio || ""); const nb = t.firstElementChild;
+  if (!nb) return b.remove();
+  const ls = nb.querySelector("#orcLinhas"); if (ls) novas.forEach((l) => ls.appendChild(l));
+  b.replaceWith(nb);
 }
 /* Tabela dos orçamentos de um envio, na tela do fornecedor (só para operadores). */
 function orcTabela(envioId) {
@@ -2624,7 +2636,7 @@ function atualizar() {
   if (!iniciado) return;
   const r = state.rota; const a = document.activeElement?.id || "";
   if ((r.tipo === "inst" || r.tipo === "inst-novo") && $("instForm")) return;
-  if ((r.tipo === "cm" || r.tipo === "cm-novo") && $("cmForm")) return cmCanaisVivo(null);
+  if ((r.tipo === "cm" || r.tipo === "cm-novo") && $("cmForm")) { orcBlocoVivo(); return cmCanaisVivo(null); }
   if ((r.tipo === "fid-novo" || r.tipo === "fid-editar") && $("fidForm")) return;
   if ((r.tipo === "cz-nova" || r.tipo === "cz-editar") && $("czForm")) return;
   if (a.startsWith("obs-") || a.startsWith("czobs-") || a.startsWith("czorc-")) return;
