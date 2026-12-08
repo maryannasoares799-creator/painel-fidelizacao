@@ -609,9 +609,6 @@ td.nowrap { white-space: nowrap; }
 .orc-todos :is(.c-contato, .c-reg) small { display: block; color: var(--muted); font-size: 12px; white-space: nowrap; margin-top: 2px; }
 .orc-todos .c-reg { white-space: nowrap; }
 /* a Situação fica sempre à vista, mesmo quando a tabela rola para o lado */
-.orc-todos .c-sit { position: sticky; right: 0; background: var(--surface); box-shadow: -1px 0 0 var(--line-soft); }
-.orc-todos th.c-sit { background: var(--surface-2); }
-.orc-todos tbody tr:hover td.c-sit { background: color-mix(in srgb, var(--primaria-soft) 50%, var(--surface)); }
 .orc-todos .c-data .tag { display: flex; width: fit-content; margin-top: 5px; font-size: 11px; padding: 1px 8px; }
 .analise-nota { display: flex; gap: 8px; align-items: flex-start; font-size: 13px; color: var(--ink-2); background: var(--surface-2); border: 1px dashed var(--line); border-radius: 10px; padding: 10px 14px; }
 .analise-nota i { color: var(--primaria); font-size: 16px; margin-top: 1px; }
@@ -787,7 +784,6 @@ input[type="checkbox"] { accent-color: var(--marinho-ativo); width: 16px; height
 .saude i { margin-top: 2px; }
 .saude.bad { color: var(--bad); }
 .saude.atencao { color: var(--f-inst); }
-.orc-sit { padding: 4px 8px; font-size: 12.5px; }
 
 /* ---------- Ganchos: estudo das abordagens ---------- */
 .ganchos { display: grid; gap: 10px; }

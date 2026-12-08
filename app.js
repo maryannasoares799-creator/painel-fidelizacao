@@ -27,7 +27,7 @@ const state = {
   pastas: [], estrategia: null, disparos: [], leads: [], bases: {}, inst: [], cm: [], cz: [], czLeads: [], carregado: {}, czSel: new Set(), fidSel: new Set(),
   downloads: null, leadsOk: false, czOk: false, orcs: [], orcOk: false, orcErro: false, podeEditar: true, rota: { tipo: "inicio" }, vista: "caixas",
   busca: "", canal: "", status: "", envio: "", leadsAberto: false, instMes: "", geralMes: "", cmMes: "", czMes: "", gMes: "", gFrente: "", editMeta: false, fidMes: "", cmBusca: "", czBuscaLista: "", instBusca: "",
-  orcMes: "", orcCanal: "", orcSit: "", orcBusca: "",
+  orcMes: "", orcCanal: "", orcBusca: "",
 };
 let db = null; let iniciado = false;
 const $ = (id) => document.getElementById(id);
@@ -1598,18 +1598,16 @@ function telaCmFornecedor(k) {
    Ficam na coleção "orcamentos" (campo envio = id do envio), que só operadores leem,
    porque têm nome, e-mail e telefone do comprador. O número de orçamentos do envio continua no envio. */
 const ORC_CAMPOS = [["data", "Data", "date"], ["id_orcamento", "ID (orçamento)", "text"], ["produto", "Produto/Serviço", "text"], ["comprador", "Nome do Comprador", "text"],
-  ["empresa", "Nome da Empresa", "text"], ["email", "E-mail", "email"], ["telefone", "Telefone", "tel"], ["regiao", "Região", "text"], ["perfil", "Tipo de Perfil", "text"], ["canal", "Canal", "canal"], ["situacao", "Situação", "select"]];
-/* O que aconteceu com o orçamento, pelo retorno do fornecedor. */
-const ORC_SIT = [["", "Aguardando retorno"], ["negociacao", "Em negociação"], ["fechou", "Fechou"], ["nao_fechou", "Não fechou"]];
-const orcSitSel = (v, extra) => `<select${extra}>${ORC_SIT.map(([k, rot]) => `<option value="${k}"${(v || "") === k ? " selected" : ""}>${rot}</option>`).join("")}</select>`;
+  ["empresa", "Nome da Empresa", "text"], ["email", "E-mail", "email"], ["telefone", "Telefone", "tel"], ["regiao", "Região", "text"], ["perfil", "Tipo de Perfil", "text"], ["canal", "Canal", "canal"]];
+/* Sem "situação" do orçamento (fechou, em negociação…): a venda é tratada pelo fornecedor e o painel não tem essa visão.
+   O campo antigo "situacao" continua no banco, mas não aparece nem é gravado. */
 /* Canal do orçamento registrado no envio: e-mail, ou WhatsApp quando o fornecedor não tem lista no ColdZap (vazio = e-mail). */
 const ORC_CANAL = [["", "E-mail"], ["whatsapp", "WhatsApp"]];
 const orcCanalSel = (v, extra) => `<select${extra}>${ORC_CANAL.map(([k, rot]) => `<option value="${k}"${(v || "") === k ? " selected" : ""}>${rot}</option>`).join("")}</select>`;
 const orcCanalTag = (v) => (v === "whatsapp" ? `<span class="tag whatsapp">WhatsApp</span>` : `<span class="tag email">E-mail</span>`);
 const orcsDoEnvio = (id) => (state.orcs || []).filter((o) => id && o.envio === id).sort((a, b) => (a.data || "").localeCompare(b.data || ""));
 const orcLinha = (o = {}) => `<div class="orc-linha" data-orc="${esc(o._id || "")}"><div class="campos">${ORC_CAMPOS.map(([k, rot, tipo]) =>
-  tipo === "select" ? `<label class="campo">${rot}${orcSitSel(o[k], ` data-oc="${k}"`)}</label>`
-  : tipo === "canal" ? `<label class="campo">${rot}${orcCanalSel(o[k], ` data-oc="${k}"`)}</label>`
+  tipo === "canal" ? `<label class="campo">${rot}${orcCanalSel(o[k], ` data-oc="${k}"`)}</label>`
   : `<label class="campo">${rot}<input type="${tipo}" data-oc="${k}" value="${esc(o[k] ?? "")}"${k === "perfil" ? ' list="orcPerfis"' : k === "regiao" ? ' list="orcRegioes"' : ""} autocomplete="off"></label>`).join("")}</div>
   <button type="button" class="btn secundario orc-tirar" data-orc-tirar="1"><i class="ti ti-trash" aria-hidden="true"></i>Tirar este orçamento</button></div>`;
 function orcBloco(envioId) {
@@ -1625,17 +1623,12 @@ function orcBloco(envioId) {
     <datalist id="orcRegioes">${valores("regiao").map((v) => `<option value="${esc(v)}">`).join("")}</datalist></div>`;
 }
 /* Tabela dos orçamentos de um envio, na tela do fornecedor (só para operadores). */
-async function salvarSitOrc(id, v) {
-  if (!db || !state.podeEditar) return;
-  try { await db.collection("orcamentos").doc(id).update({ situacao: v, atualizado_em: new Date().toISOString() }); const o = (state.orcs || []).find((x) => x._id === id); if (o) o.situacao = v; render(); }
-  catch (e) { window.alert("Não foi possível salvar a situação do orçamento. Tente de novo."); }
-}
 function orcTabela(envioId) {
   if (!state.podeEditar || !state.orcOk) return "";
   const ls = orcsDoEnvio(envioId); if (!ls.length) return "";
-  const cel = (o, k) => { if (k === "situacao") return orcSitSel(o.situacao, ` class="orc-sit" data-orc-sit="${esc(o._id)}" aria-label="Situação do orçamento"`); if (k === "canal") return orcCanalTag(o.canal); const v = String(o[k] ?? "").trim(); if (!v) return "—"; if (k === "data") return fmtData(v); if (k === "email") return `<a href="mailto:${esc(v)}">${esc(v)}</a>`; return esc(v); };
-  const fechou = ls.filter((o) => o.situacao === "fechou").length; const nWa = ls.filter((o) => o.canal === "whatsapp").length;
-  return `<div class="orc-tabela"><b class="orc-titulo"><i class="ti ti-file-invoice" aria-hidden="true"></i>Orçamentos recebidos (${ls.length})${nWa ? ` · ${nWa} pelo WhatsApp` : ""}${fechou ? ` · ${fechou} fechou` : ""}</b>
+  const cel = (o, k) => { if (k === "canal") return orcCanalTag(o.canal); const v = String(o[k] ?? "").trim(); if (!v) return "—"; if (k === "data") return fmtData(v); if (k === "email") return `<a href="mailto:${esc(v)}">${esc(v)}</a>`; return esc(v); };
+  const nWa = ls.filter((o) => o.canal === "whatsapp").length;
+  return `<div class="orc-tabela"><b class="orc-titulo"><i class="ti ti-file-invoice" aria-hidden="true"></i>Orçamentos recebidos (${ls.length})${nWa ? ` · ${nWa} pelo WhatsApp` : ""}</b>
     <div class="tbl-wrap"><table><thead><tr>${ORC_CAMPOS.map(([k, rot]) => `<th class="c-${k}">${rot}</th>`).join("")}</tr></thead>
     <tbody>${ls.map((o) => `<tr>${ORC_CAMPOS.map(([k]) => `<td class="c-${k}">${cel(o, k)}</td>`).join("")}</tr>`).join("")}</tbody></table></div></div>`;
 }
@@ -1646,7 +1639,7 @@ const orcDoForm = () => [...document.querySelectorAll("#orcLinhas .orc-linha")].
 
 /* ---------- Orçamentos: todos juntos numa tela só (só operadores) ----------
    E-mail: os orçamentos registrados nos envios do Cold mail (coleção "orcamentos").
-   WhatsApp: os leads do ColdZap marcados com orçamento; a situação fica no próprio lead (orc_situacao).
+   WhatsApp: os leads do ColdZap marcados com orçamento (o número fica em orc_id ou na observação).
    Reativação e Institucional guardam só o número de orçamentos, sem o detalhe, por isso não entram na lista. */
 const diaDe = (s) => { if (!s) return ""; if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return s; const d = new Date(s); return isNaN(d) ? String(s).slice(0, 10)
   : `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
@@ -1701,36 +1694,34 @@ function orcTodos() {
   const em = (state.orcs || []).map((o) => { const d = state.cm.find((x) => x.id === o.envio);
     return { id: o._id, canal: o.canal === "whatsapp" ? "whatsapp" : "email", doEnvio: true, data: diaDe(o.data), fornecedor: String(d?.empresa || o.fornecedor || "").trim(), ir: d ? "cmf:" + chaveCm(d) : "",
       origem: d ? `${baseNome(d)}${d.data_disparo ? " · disparo em " + fmtData(d.data_disparo) : ""}` : "", id_orcamento: o.id_orcamento, produto: o.produto,
-      comprador: o.comprador, empresa: o.empresa, email: o.email, telefone: o.telefone, regiao: o.regiao, perfil: o.perfil, situacao: o.situacao || "" }; });
+      comprador: o.comprador, empresa: o.empresa, email: o.email, telefone: o.telefone, regiao: o.regiao, perfil: o.perfil }; });
   const wa = state.czOk ? state.czLeads.filter((l) => l.orcamento).map((l) => { const z = state.cz.find((x) => x.id === l.disparo);
     return { id: l._id, canal: "whatsapp", data: diaDe(l.orcamento_em || l.respondido_em || l.enviado_em || z?.data), fornecedor: String(z?.empresa || "").trim(), ir: z ? "czd:" + z.id : "",
       origem: z?.data ? "lista de " + fmtData(z.data) : "lista do ColdZap", id_orcamento: idDoLead(l), produto: z?.produto || "",
-      comprador: l.nome, empresa: l.empresa, email: l.email, telefone: l.celular, regiao: "", perfil: "", situacao: l.orc_situacao || "" }; }) : [];
+      comprador: l.nome, empresa: l.empresa, email: l.email, telefone: l.celular, regiao: "", perfil: "" }; }) : [];
   return [...em, ...wa].sort((a, b) => (b.data || "").localeCompare(a.data || "") || a.fornecedor.localeCompare(b.fornecedor));
 }
-const sitDe = (o) => o.situacao || "aguardando";
 const orcBate = (o) => bateBusca(state.orcBusca, [o.fornecedor, o.id_orcamento, o.produto, o.comprador, o.empresa, o.email, o.telefone, o.regiao, o.perfil]);
-/* base = período e canal (é o que os cartões contam); lista = base com a situação e a busca (é o que a tabela mostra). */
+/* base = período e canal (é o que os cartões contam); lista = base com a busca (é o que a tabela mostra). */
 function orcFiltrados() {
   const todos = orcTodos();
   const base = todos.filter((o) => (!state.orcMes || o.data.startsWith(state.orcMes)) && (!state.orcCanal || o.canal === state.orcCanal));
-  return { todos, base, lista: base.filter((o) => (!state.orcSit || sitDe(o) === state.orcSit) && orcBate(o)) };
+  return { todos, base, lista: base.filter(orcBate) };
 }
-const orcContagem = ({ base, lista }) => (state.orcSit || state.orcBusca.trim() ? `${lista.length} de ${base.length} orçamento(s)` : `${base.length} orçamento(s) · mais recentes primeiro`);
+const orcContagem = ({ base, lista }) => (state.orcBusca.trim() ? `${lista.length} de ${base.length} orçamento(s)` : `${base.length} orçamento(s) · mais recentes primeiro`);
 function orcListaHtml({ todos, lista }) {
   if (!todos.length) return vazio("ti-file-invoice", "Nenhum orçamento registrado ainda.", "Registre no envio do fornecedor, no Cold mail (Registrar orçamento), ou marque o orçamento do lead na lista do ColdZap.");
-  if (!lista.length) return vazio("ti-search-off", "Nenhum orçamento com esses filtros.", "Troque o período, o canal ou a situação, ou limpe a busca.");
+  if (!lista.length) return vazio("ti-search-off", "Nenhum orçamento com esses filtros.", "Troque o período ou o canal, ou limpe a busca.");
   const tx = (v) => esc(String(v ?? "").trim()) || "—";
   const tem = (v) => !!String(v ?? "").trim();
-  return `<div class="tbl-wrap orc-todos"><table><thead><tr><th>Data e canal</th><th>Fornecedor</th><th>ID (orçamento)</th><th>Produto/Serviço</th><th>Comprador e contato</th><th>Região e perfil</th><th class="c-sit">Situação</th></tr></thead>
+  return `<div class="tbl-wrap orc-todos"><table><thead><tr><th>Data e canal</th><th>Fornecedor</th><th>ID (orçamento)</th><th>Produto/Serviço</th><th>Comprador e contato</th><th>Região e perfil</th></tr></thead>
     <tbody>${lista.map((o) => `<tr>
       <td class="c-data">${o.data ? fmtData(o.data) : "—"}<span class="tag ${o.canal}">${o.canal === "email" ? "E-mail" : "WhatsApp"}</span></td>
       <td><div class="who">${o.ir ? `<button type="button" class="linkbtn" data-ir="${esc(o.ir)}">${tx(o.fornecedor)}</button>` : `<b>${tx(o.fornecedor)}</b>`}${o.origem ? `<small>${esc(o.origem)}</small>` : ""}</div></td>
       <td class="c-nowrap">${tx(o.id_orcamento)}</td>
       <td><div class="pedido" title="${esc(String(o.produto || "").trim())}">${tx(o.produto)}</div></td>
       <td class="c-contato"><b>${tx(o.empresa || o.comprador)}</b>${tem(o.empresa) && tem(o.comprador) ? `<small>${esc(o.comprador)}</small>` : ""}${tem(o.email) ? `<a href="mailto:${esc(o.email)}" title="${esc(o.email)}">${esc(o.email)}</a>` : ""}${tem(o.telefone) ? `<small>${esc(o.telefone)}</small>` : ""}</td>
-      <td class="c-reg">${tem(o.regiao) || tem(o.perfil) ? `${tx(o.regiao)}<small>${tx(o.perfil)}</small>` : "—"}</td>
-      <td class="c-sit">${orcSitSel(o.situacao, ` class="orc-sit" ${o.doEnvio ? "data-orc-sit" : "data-orc-sit-cz"}="${esc(o.id)}" aria-label="Situação do orçamento"`)}</td></tr>`).join("")}</tbody></table></div>`;
+      <td class="c-reg">${tem(o.regiao) || tem(o.perfil) ? `${tx(o.regiao)}<small>${tx(o.perfil)}</small>` : "—"}</td></tr>`).join("")}</tbody></table></div>`;
 }
 /* Redesenha só a tabela, sem tirar o cursor do campo de busca. */
 function renderOrcLista() {
@@ -1738,19 +1729,13 @@ function renderOrcLista() {
   const fl = orcFiltrados(); l.innerHTML = orcListaHtml(fl);
   const c = $("orcBuscaCont"); if (c) c.textContent = orcContagem(fl);
 }
-async function salvarSitCz(id, v) {
-  if (!db || !state.podeEditar) return;
-  try { await db.collection("coldzap_leads").doc(id).update({ orc_situacao: v, atualizado_em: new Date().toISOString() }); const l = state.czLeads.find((x) => x._id === id); if (l) l.orc_situacao = v; render(); }
-  catch (e) { window.alert("Não foi possível salvar a situação do orçamento. Tente de novo."); }
-}
 function telaOrcamentos() {
   cab("Orçamentos", "Todos os orçamentos gerados pelos disparos, do e-mail e do WhatsApp, numa lista só. Clique no fornecedor para abrir o envio de origem.");
   if (!state.podeEditar) return vazio("ti-lock", "Os orçamentos ficam visíveis só para quem opera os disparos.", "A lista tem o nome, o e-mail e o telefone do comprador. O número de orçamentos continua na Visão geral e em cada frente.");
   if (!state.carregado.inst || !state.carregado.cz || !state.carregado.orc || !state.carregado.czl) return carregando();
   const fl = orcFiltrados(); const { todos, base } = fl;
-  const n = (k) => base.filter((o) => sitDe(o) === k).length;
   const daBase = (v) => (base.length ? `${br(pct(v, base.length))}% dos orçamentos` : "—");
-  const nEm = base.filter((o) => o.canal === "email").length;
+  const nEm = base.filter((o) => o.canal === "email").length; const nForn = new Set(base.map((o) => o.fornecedor.toLowerCase()).filter(Boolean)).size;
   const meses = mesesDe(todos.map((o) => o.data)); const ms = state.orcMes && !meses.includes(state.orcMes) ? [state.orcMes, ...meses] : meses;
   const rotulo = (id, ic, nome, opcoes) => `<label for="${id}" class="note" style="display:flex;gap:8px;align-items:center"><i class="ti ${ic}" aria-hidden="true" style="font-size:17px"></i>${nome} <select id="${id}">${opcoes}</select></label>`;
   const opc = (lista, atual) => lista.map(([k, rot]) => `<option value="${k}"${atual === k ? " selected" : ""}>${rot}</option>`).join("");
@@ -1761,19 +1746,16 @@ function telaOrcamentos() {
     <div class="acoes periodo g-filtros">
       ${rotulo("orcMes", "ti-calendar-month", "Período", opc([["", "Todos os meses"], ...ms.map((m) => [m, nomeMes(m)])], state.orcMes))}
       ${rotulo("orcCanal", "ti-arrows-split", "Canal", opc([["", "Todos os canais"], ["email", "E-mail"], ["whatsapp", "WhatsApp"]], state.orcCanal))}
-      ${rotulo("orcSit", "ti-progress-check", "Situação", opc([["", "Todas as situações"], ...ORC_SIT.map(([k, rot]) => [k || "aguardando", rot])], state.orcSit))}
       ${ajuda("O mês é o da data do orçamento. No WhatsApp, é o dia em que o orçamento foi marcado na lista (nos mais antigos, o dia da resposta). Reativação e Institucional guardam só o número de orçamentos, por isso não aparecem aqui.")}
     </div>
     ${state.orcErro ? `<p class="analise-nota"><i class="ti ti-lock" aria-hidden="true"></i><span>Os orçamentos do e-mail não carregaram. Recarregue a página; se continuar, falta liberar a regra do Firestore.</span></p>` : ""}
     ${kpiGrid([
-      ["Orçamentos", base.length, state.orcCanal ? (state.orcCanal === "email" ? "pelo e-mail" : "pelo WhatsApp") : `${nEm} pelo e-mail · ${base.length - nEm} pelo WhatsApp`, true, "ti-file-invoice"],
-      ["Aguardando retorno", n("aguardando"), daBase(n("aguardando")), false, "ti-hourglass"],
-      ["Em negociação", n("negociacao"), daBase(n("negociacao")), false, "ti-messages"],
-      ["Fechou", n("fechou"), daBase(n("fechou")), false, "ti-circle-check"],
-      ["Não fechou", n("nao_fechou"), daBase(n("nao_fechou")), false, "ti-circle-x"],
+      ["Orçamentos", base.length, nForn ? `para ${nForn} fornecedor${nForn === 1 ? "" : "es"}` : "—", true, "ti-file-invoice"],
+      ["Pelo e-mail", nEm, daBase(nEm), false, "ti-mail"],
+      ["Pelo WhatsApp", base.length - nEm, daBase(base.length - nEm), false, "ti-brand-whatsapp"],
     ])}
     ${nSemDet ? `<div class="analise-nota"><i class="ti ti-alert-circle" aria-hidden="true"></i><span><b>${nSemDet} orçamento(s) do e-mail sem o detalhe.</b> O envio tem o número, mas falta registrar o orçamento: ${semDet.map(({ d, n: q }) => `<button type="button" class="linkbtn" data-ir="cmf:${esc(chaveCm(d))}">${esc(String(d.empresa || "").trim())}${state.cm.filter((x) => chaveCm(x) === chaveCm(d)).length > 1 ? " · " + baseNome(d) : ""} (${q})</button>`).join(", ")}.</span></div>` : ""}
-    ${secao("h-orl", "ti-list-details", `Lista de orçamentos ${ajuda("A situação muda direto na tabela. No e-mail, ela é a mesma do envio do fornecedor. No WhatsApp, a lista do ColdZap não tem ID, região e perfil, por isso essas colunas ficam com “—”.")}`, "",
+    ${secao("h-orl", "ti-list-details", `Lista de orçamentos ${ajuda("No WhatsApp, a lista do ColdZap não tem região e perfil, e o ID só aparece quando foi anotado no lead. Por isso essas colunas podem ficar com “—”.")}`, "",
       `${barraBusca("orcBusca", state.orcBusca, "Buscar por fornecedor, comprador, empresa, ID ou produto", orcContagem(fl))}<div id="orcLista">${orcListaHtml(fl)}</div>`)}
   </div>`;
 }
@@ -2311,12 +2293,11 @@ const GUIA_PAINEL = [
       "O painel monta um lead por linha, com o link da conversa e a mensagem.",
       "Marque o envio (enviado ou número não existe), a resposta e se virou orçamento.",
       "Para acrescentar leads depois, use <b>Editar lista ou acrescentar leads</b>: quem já está na lista não repete."] },
-    { ic: "ti-file-invoice", titulo: "Orçamentos e a situação de cada um", serve: "Registrar o orçamento gerado e acompanhar o retorno do fornecedor.", ir: "orcamentos", rotIr: "Abrir os Orçamentos", soOperador: true, passos: [
+    { ic: "ti-file-invoice", titulo: "Orçamentos", serve: "Registrar o orçamento gerado e ver todos juntos, do e-mail e do WhatsApp.", ir: "orcamentos", rotIr: "Abrir os Orçamentos", soOperador: true, passos: [
       "No envio do fornecedor, <b>Registrar orçamento</b>: um por lead. Dica: cole a linha da planilha no campo Data e o painel preenche o resto.",
       "O <b>Canal</b> do orçamento fica em E-mail. Use WhatsApp só quando o pedido veio pelo WhatsApp e o fornecedor não tem lista no ColdZap. Com lista, marque o orçamento no lead e anote o número dele.",
       "Ao salvar, o painel avisa se o mesmo ID ou o mesmo comprador já tem orçamento em outro envio ou lista. Se for outro pedido, confirme; se for o mesmo, cancele.",
-      "Em <b>Painel › Orçamentos</b>, todos aparecem juntos, do e-mail e do WhatsApp, com filtro por mês, canal e situação e busca por fornecedor ou comprador.",
-      "A <b>Situação</b> (aguardando retorno, em negociação, fechou, não fechou) muda direto na tabela, quando o fornecedor der retorno.",
+      "Em <b>Painel › Orçamentos</b>, todos aparecem juntos, do e-mail e do WhatsApp, com filtro por mês e canal e busca por fornecedor ou comprador.",
       "O detalhe do orçamento só aparece para quem opera, porque tem os contatos do comprador."] },
     { ic: "ti-refresh", titulo: "Reativação e Institucional", serve: "Disparos para quem já cotou (por produto ou por segmento) e disparos por segmento.", ir: "inicio", rotIr: "Abrir a Reativação", passos: [
       "Reativação: abra a visão (<b>Por produto</b> ou <b>Por segmento</b>), a pasta e o disparo; marque envios e respostas lead a lead.",
@@ -2480,10 +2461,6 @@ function blocoResumo(mesSel) {
   if (bounce.length) itens.push({ ic: "ti-alert-triangle", alerta: true, t: `${bounce.length} envio(s) com bounce acima de 5%: limpe a base antes do próximo disparo.`, ir: bounce[0].ir });
   if (leitura.length) itens.push({ ic: "ti-mail-opened", alerta: true, t: `${leitura.length} envio(s) com leitura abaixo de 20%: revise o assunto e a entregabilidade.`, ir: leitura[0].ir });
   if (!bounce.length && !leitura.length && comNum.some((x) => temMetrica(x.d))) itens.push({ ic: "ti-circle-check", t: "Nenhum envio com bounce alto ou leitura baixa." });
-  /* 6. Retorno dos fornecedores sobre os orçamentos detalhados (só quem opera vê o detalhe) */
-  if (state.podeEditar && state.orcOk) { const ids = new Set(t.cs.map((d) => d.id)); const os = (state.orcs || []).filter((o) => ids.has(o.envio));
-    if (os.length) { const fe = os.filter((o) => o.situacao === "fechou").length; const ng = os.filter((o) => o.situacao === "negociacao").length; const ag = os.filter((o) => !o.situacao).length;
-      itens.push({ ic: "ti-briefcase", t: `Dos ${os.length} orçamentos detalhados do cold mail, ${fe} ${fe === 1 ? "fechou" : "fecharam"}, ${ng} em negociação e ${ag} aguardando retorno do fornecedor.` }); } }
   return painel("h-res", "ti-notes", `Resumo de ${nomeMes(mes).toLowerCase()}`, mesSel ? "Lido pelo painel a partir dos números" : "Mês mais recente com envios · lido pelo painel a partir dos números",
     `<ul class="resumo">${itens.map((x) => `<li${x.alerta ? ' class="alerta"' : ""}><i class="ti ${x.ic}" aria-hidden="true"></i><span>${x.t}${x.ir ? ` <button type="button" class="linkbtn" data-ir="${esc(x.ir)}">Ver</button>` : ""}</span></li>`).join("")}</ul>`);
 }
@@ -3099,9 +3076,7 @@ document.addEventListener("drop", (ev) => {
 });
 document.addEventListener("change", (ev) => {
   const el = ev.target;
-  if (el.dataset && el.dataset.orcSit != null) return salvarSitOrc(el.dataset.orcSit, el.value);
-  if (el.dataset && el.dataset.orcSitCz != null) return salvarSitCz(el.dataset.orcSitCz, el.value);
-  if (["orcMes", "orcCanal", "orcSit"].includes(el.id)) { state[el.id] = el.value; return render(); }
+  if (["orcMes", "orcCanal"].includes(el.id)) { state[el.id] = el.value; return render(); }
   if (el.id === "gMes") { state.gMes = el.value; return render(); }
   if (el.id === "gFrente") { state.gFrente = el.value; return render(); }
   if (el.id === "claudeEnvio") { pedidoAtual.envio = +el.value || 0; return preencherClaude(); }
