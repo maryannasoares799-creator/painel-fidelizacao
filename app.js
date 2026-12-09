@@ -218,23 +218,23 @@ function abas() {
     + grupo(item(["coldmail", "coldmail", "ti-mail-forward", "Cold mail", cmFornecedores().length]))
     + grupo(item(["coldzap", "coldzap", "ti-brand-whatsapp", "ColdZap", state.cz.length]));
 }
+/* Os disparos da Reativação ficam dentro da visão (Por produto ou Por segmento): o caminho passa por ela. */
+const crumbVisao = (d) => { const k = d && visaoDe(d); return k && VISOES[k] ? [`<button type="button" data-ir="visao:${k}">${VISOES[k].nome}</button>`] : []; };
 function crumbs() {
   const c = $("crumbs"); const r = state.rota; const sep = `<i class="ti ti-chevron-right" aria-hidden="true"></i>`;
   let parts = [];
   if (r.tipo === "pasta") parts = [`<button type="button" data-ir="inicio">Reativação</button>`, `<span aria-current="page">${esc(state.pastas.find((p) => p.id === r.id)?.nome)}</span>`];
   if (r.tipo === "disparo") {
-    const d = state.disparos.find((x) => x.id === r.id); const p = state.pastas.find((x) => x.id === d?.pasta);
-    parts = [`<button type="button" data-ir="inicio">Reativação</button>`];
-    if (p) parts.push(`<button type="button" data-ir="pasta:${esc(p.id)}">${esc(p.nome)}</button>`);
-    parts.push(`<span aria-current="page">${esc(d?.nome)}</span>`);
+    const d = state.disparos.find((x) => x.id === r.id);
+    parts = [`<button type="button" data-ir="inicio">Reativação</button>`, ...crumbVisao(d), `<span aria-current="page">${esc(d?.nome)}</span>`];
   }
-  if (r.tipo === "fidzap") { const d = state.disparos.find((x) => x.id === r.id); const p = state.pastas.find((x) => x.id === d?.pasta);
-    parts = [`<button type="button" data-ir="inicio">Reativação</button>`, ...(p ? [`<button type="button" data-ir="pasta:${esc(p.id)}">${esc(p.nome)}</button>`] : []),
+  if (r.tipo === "fidzap") { const d = state.disparos.find((x) => x.id === r.id);
+    parts = [`<button type="button" data-ir="inicio">Reativação</button>`, ...crumbVisao(d),
       ...(d ? [`<button type="button" data-ir="disparo:${esc(d.id)}">${esc(d.nome)}</button>`] : []), `<span aria-current="page">Lista do WhatsApp</span>`]; }
   if (r.tipo === "visao") parts = [`<button type="button" data-ir="inicio">Reativação</button>`, `<span aria-current="page">${VISOES[r.id]?.nome || ""}</span>`];
   if (r.tipo === "fid-novo") parts = [`<button type="button" data-ir="inicio">Reativação</button>`, `<button type="button" data-ir="visao:${esc(r.id)}">${VISOES[r.id]?.nome || ""}</button>`, `<span aria-current="page">Novo disparo</span>`];
   if (r.tipo === "fid-editar") { const d = state.disparos.find((x) => x.id === r.id);
-    parts = [`<button type="button" data-ir="inicio">Reativação</button>`, ...(d ? [`<button type="button" data-ir="disparo:${esc(d.id)}">${esc(d.nome)}</button>`] : []), `<span aria-current="page">Editar disparo</span>`]; }
+    parts = [`<button type="button" data-ir="inicio">Reativação</button>`, ...crumbVisao(d), ...(d ? [`<button type="button" data-ir="disparo:${esc(d.id)}">${esc(d.nome)}</button>`] : []), `<span aria-current="page">Editar disparo</span>`]; }
   if (r.tipo === "cmf") parts = [`<button type="button" data-ir="coldmail">Cold mail</button>`, `<span aria-current="page">${esc(cmFornecedores().find((x) => x.k === r.id)?.empresa || "Fornecedor")}</span>`];
   if (r.tipo === "cm" || r.tipo === "cm-novo") { const d = r.tipo === "cm" ? state.cm.find((x) => x.id === r.id) : null; const k = d ? normChave(d.chave) || "sem-id:" + String(d.empresa || "").trim().toLowerCase() : r.id; const fo = k ? cmFornecedores().find((x) => x.k === k) : null;
     parts = [`<button type="button" data-ir="coldmail">Cold mail</button>`, ...(fo ? [`<button type="button" data-ir="cmf:${esc(fo.k)}">${esc(fo.empresa)}</button>`] : []), `<span aria-current="page">${r.tipo === "cm" ? "Editar envio" : "Novo envio"}</span>`]; }
@@ -352,11 +352,13 @@ async function salvarEnvioEmail(id, data, btn, desmarcar = false) {
     Object.assign(d, upd); render();
   } catch (e) { btn.disabled = false; aviso(semPermissao(e) ? "Você tem acesso só de leitura a este painel." : "Não foi possível salvar. Tente de novo em alguns segundos."); }
 }
+/* Produto (pasta) do disparo: só os Por produto têm; os Por segmento oferecem produtos de várias famílias. */
+const pastaDe = (d) => (d && visaoDe(d) === "produto" ? state.pastas.find((x) => x.id === d.pasta) || null : null);
 function cardDisparo(d) {
-  const m = metricasDisparo(d).geral; const p = state.pastas.find((x) => x.id === d.pasta);
+  const m = metricasDisparo(d).geral; const p = pastaDe(d);
   return `<button type="button" class="card fid" data-ir="disparo:${esc(d.id)}">
-    <div class="top"><div><div class="nome">${p ? esc(p.nome) + " · " : ""}${esc(d.nome)}</div><div class="sub">${d.segmento ? esc(d.segmento) + " · " : ""}${fmtData(d.enviado_em || d.data)} · ${m.total} leads</div></div>${situacao(d)}</div>
-    <div>${chipVisao(d)}</div>
+    <div class="top"><div><div class="nome">${p ? esc(p.nome) + " · " : ""}${esc(d.nome)}</div><div class="sub">${d.segmento ? esc(d.segmento) + " · " : ""}${fmtData(d.enviado_em || d.data)} · ${m.total} leads</div></div></div>
+    <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center">${situacao(d)}${chipVisao(d)}</div>
     ${d.carta ? `<div class="sub">${esc(d.carta)}</div>` : ""}
     ${progresso([["Enviados", m.enviados, "seg-ok"], ["Aguardando envio", Math.max(0, m.total - m.enviados), "seg-neutro"]], m.total)}
     <div class="stats"><div class="stat"><b>${m.enviados}/${m.total}</b><span>enviados</span></div><div class="stat"><b>${br(pct(m.respostas, m.enviados))}%</b><span>resposta</span></div><div class="stat"><b>${m.pedidos}</b><span>orçamentos</span></div></div>
@@ -382,23 +384,14 @@ function telaInicio() {
   const mesesFid = mesesDe(state.disparos.map(mesFid)); const mes = mesesFid.includes(state.fidMes) ? state.fidMes : "";
   const dsMes = fidDoMes(state.disparos, mes);
   const total = somar(dsMes.map((d) => metricasDisparo(d).geral));
-  const pastas = [...state.pastas].sort((a, b) => (a.ordem ?? 99) - (b.ordem ?? 99));
   const rel = state.downloads && window.XLSX ? painel("h-rel", "ti-file-spreadsheet", "Relatório mensal", "", `<p class="note">Disparos enviados no mês, resultados por canal e as respostas recebidas, em Excel.</p>
       <div class="relatorio"><label for="mesRel">Mês <select id="mesRel">${meses().map((m, i) => `<option value="${m}"${i === 0 ? " selected" : ""}>${nomeMes(m)}</option>`).join("")}</select></label>
       <button type="button" class="btn" data-relatorio="1"><i class="ti ti-download" aria-hidden="true"></i>Baixar relatório</button></div><span class="note" id="relMsg"></span>`) : "";
   return `<div class="pilha">
-    ${state.disparos.length ? periodoSel("fidMes", mes, mesesFid, "Mostra só os disparos do mês escolhido (mês do envio, ou a data planejada de quem ainda não enviou): tamanho da base, envios, respostas e orçamentos, e o funil. As visões e as pastas continuam com todos os disparos.") : ""}
-    ${secao("h-tot", "ti-chart-bar", mes ? "Disparos do período" : "Todos os disparos", `${mes ? nomeMes(mes) + " · " : ""}${dsMes.length} disparo(s)${mes ? "" : ` em ${state.pastas.length} pasta(s)`}`, kpis(total, baseFid(dsMes, mes, total, state.disparos)))}
+    ${state.disparos.length ? periodoSel("fidMes", mes, mesesFid, "Mostra só os disparos do mês escolhido (mês do envio, ou a data planejada de quem ainda não enviou): tamanho da base, envios, respostas e orçamentos, e o funil. As visões continuam com todos os disparos.") : ""}
+    ${secao("h-tot", "ti-chart-bar", mes ? "Disparos do período" : "Todos os disparos", `${mes ? nomeMes(mes) + " · " : ""}${dsMes.length} disparo(s)`, kpis(total, baseFid(dsMes, mes, total, state.disparos)))}
     ${secao("h-vis", "ti-arrows-split", "As duas visões", "Cada disparo segue uma das duas", `<div class="frentes">${cardVisao("produto")}${cardVisao("necessidade")}</div>`)}
     <div class="grade-2">${painel("h-ff", "ti-filter", "Funil da reativação", mes ? `As duas visões · ${nomeMes(mes)}` : "As duas visões somadas", funil(fidEtapas(total), "var(--f-fid)"))}${rel}</div>
-    ${secao("h-pastas", "ti-folders", "Pastas por produto", "Cada pasta tem o que oferecer nas duas visões e os disparos do produto", `<div class="grid-cards">${pastas.map((p) => {
-      const m = metricasPasta(p); const ds = state.disparos.filter((d) => d.pasta === p.id);
-      return `<button type="button" class="card fid" data-ir="pasta:${esc(p.id)}">
-        <div class="top"><div><div class="nome">${esc(p.nome)}</div><div class="sub">${ds.length} disparo(s) · ${m.total} leads</div></div><span class="folder-ico" aria-hidden="true"><i class="ti ti-folder"></i></span></div>
-        ${progresso([["Enviados", m.enviados, "seg-ok"], ["Aguardando envio", Math.max(0, m.total - m.enviados), "seg-neutro"]], m.total)}
-        <div class="stats"><div class="stat"><b>${br(pct(m.respostas, m.enviados))}%</b><span>resposta</span></div><div class="stat"><b>${m.interessados}</b><span>interessados</span></div><div class="stat"><b>${m.pedidos}</b><span>orçamentos</span></div></div>
-        <span class="go">Abrir pasta <i class="ti ti-arrow-right" aria-hidden="true"></i></span></button>`;
-    }).join("")}<div class="card nova"><div class="nome">Próximo produto</div><div class="sub">Novas pastas aparecem aqui quando um produto entra no projeto.</div></div></div>`)}
   </div>`;
 }
 function telaVisao(k) {
@@ -432,7 +425,7 @@ function telaPasta(id) {
 }
 function telaDisparo(id) {
   const d = state.disparos.find((x) => x.id === id); if (!d) return telaInicio();
-  const p = state.pastas.find((x) => x.id === d.pasta) || {};
+  const p = pastaDe(d) || {};
   if (d.manual) return telaFidManual(d, p);
   cab(`${p.nome ? p.nome + " · " : ""}${d.nome}`, d.produto ? `Produto: ${d.produto}` : "");
   const mm = metricasDisparo(d); const cl = classesBloco(d);
@@ -520,7 +513,7 @@ function telaFidForm(id, visaoPre) {
   return `<form id="fidForm" class="form" data-id="${esc(id || "")}" novalidate>
     <fieldset><legend>Disparo</legend><div class="campos">
       <label class="campo" for="f_visao">Visão<select id="f_visao"${dis}>${Object.entries(VISOES).map(([k, v]) => `<option value="${k}"${vs === k ? " selected" : ""}>${v.nome}</option>`).join("")}</select></label>
-      <label class="campo" for="f_pasta">Produto<select id="f_pasta"${dis}>${pastas.map((x) => `<option value="${esc(x.id)}"${d.pasta === x.id ? " selected" : ""}>${esc(x.nome)}</option>`).join("")}</select></label>
+      <label class="campo" for="f_pasta" id="campoPasta"${vs === "necessidade" ? " hidden" : ""}>Produto<select id="f_pasta"${dis}>${pastas.map((x) => `<option value="${esc(x.id)}"${d.pasta === x.id ? " selected" : ""}>${esc(x.nome)}</option>`).join("")}</select></label>
       <label class="campo" for="f_segmento" id="campoSeg"${vs === "necessidade" ? "" : " hidden"}>Segmento<input type="text" id="f_segmento" list="fidSegList" value="${esc(d.segmento || "")}" autocomplete="off" placeholder="ex.: Bebidas"${dis}></label>
       <datalist id="fidSegList">${segs.map((x) => `<option value="${esc(x)}"></option>`).join("")}</datalist>
       ${f("nome", "Nome do disparo", "text", d.nome, ' required autocomplete="off"')}
@@ -562,12 +555,12 @@ async function salvarFid(form) {
   const n = (k) => { const x = v(k); return x === "" || isNaN(+x) ? null : Math.max(0, Math.round(+x)); };
   const pc = (k) => { const x = v(k).replace("%", "").replace(",", "."); return x === "" || isNaN(+x) ? null : Math.min(100, Math.max(0, Math.round(+x * 100) / 100)); };
   const visao = v("visao") === "necessidade" ? "necessidade" : "produto";
-  if (!v("pasta")) return aviso("Escolha o produto do disparo.", true);
+  if (visao === "produto" && !v("pasta")) return aviso("Escolha o produto do disparo.", true);
   if (!v("nome")) { aviso("Dê um nome ao disparo (ex.: Disparo 2).", true); $("f_nome").focus(); return; }
   if (visao === "necessidade" && !v("segmento")) { aviso("Informe o segmento da base.", true); $("f_segmento").focus(); return; }
   const agora = new Date().toISOString();
   const dados = {
-    manual: true, visao, pasta: v("pasta"), segmento: visao === "necessidade" ? v("segmento") : "", nome: v("nome"), data: v("data"),
+    manual: true, visao, pasta: visao === "produto" ? v("pasta") : "", segmento: visao === "necessidade" ? v("segmento") : "", nome: v("nome"), data: v("data"),
     remetente: v("remetente"), carta: v("carta"), gancho: v("gancho"), carta_texto: v("carta_texto"), obs: v("obs"), tamanho_base: n("tamanho_base"), base_limpa_email: n("base_limpa_email"), base_link: v("base_link"),
     bm: { enviados: n("enviados"), delivered_pct: pc("delivered_pct"), opened_pct: pc("opened_pct"), clicked_pct: pc("clicked_pct"), bounced_pct: pc("bounced_pct") },
     retorno: {
@@ -1287,7 +1280,7 @@ function czNovoId(chave) {
 /* fid = id do disparo da Reativação: a lista é o WhatsApp daquele disparo (sem fornecedor nem ID do cliente). */
 function telaCzForm(id, chavePre, fid) {
   const novo = !id; const d0 = novo ? null : czListaPorId(id);
-  const fd = fid ? state.disparos.find((x) => x.id === fid) : null; const pa = fd ? state.pastas.find((x) => x.id === fd.pasta) : null;
+  const fd = fid ? state.disparos.find((x) => x.id === fid) : null; const pa = fd ? pastaDe(fd) : null;
   const voltar = fid ? `disparo:${esc(fid)}` : novo ? (chavePre ? `cmf:${esc(chavePre)}` : "coldzap") : `czd:${esc(id)}`;
   const volta = fid ? `<button type="button" class="linkbtn" data-ir="inicio">Voltar para a Reativação</button>` : `<button type="button" class="linkbtn" data-ir="coldzap">Voltar para o ColdZap</button>`;
   if (!state.carregado.cz || !state.carregado.czl) { cab(fid ? "Lista do WhatsApp" : "ColdZap", ""); return carregando(); }
@@ -1356,7 +1349,7 @@ async function salvarCzForm(form) {
       origem: "planilha", criado_em: agora, atualizado_em: agora };
   });
   const todos = [...atuais, ...novos];
-  const pa = fd ? state.pastas.find((x) => x.id === fd.pasta) : null;
+  const pa = fd ? pastaDe(fd) : null;
   const dados = fd ? { fid_disparo: fid, empresa: `Reativação · ${fd.segmento || pa?.nome || fd.nome}`, produto: pa?.nome || "", segmento: fd.segmento || "", data: v("data"), remetente: v("remetente"),
     leads: todos.length, metricas: czCalc(todos), atualizado_em: agora }
     : { empresa: v("empresa"), chave: v("chave"), produto: v("produto"), data: v("data"), remetente: v("remetente"), solicitante: v("solicitante"),
@@ -1441,7 +1434,7 @@ function enviosEstudo() {
     gancho: d.gancho || "", assunto: d.assunto || "", carta: d.carta || "", ...nums(d), ir: `cmf:${cmK(d)}`, editar: `cm:${d.id}` }));
   state.inst.filter((d) => d.data_disparo && d.data_disparo <= hj && temMetrica(d)).forEach((d) => out.push({ f: "institucional", nome: d.segmento || "Institucional", sub: baseNome(d), data: d.data_disparo,
     gancho: d.gancho || "", assunto: d.assunto || "", carta: d.carta || "", ...nums(d), ir: `inst:${d.id}`, editar: `inst:${d.id}` }));
-  state.disparos.filter((d) => dataEnvio(d) && temMetrica(d)).forEach((d) => { const em = metricasDisparo(d).email; const pa = state.pastas.find((x) => x.id === d.pasta);
+  state.disparos.filter((d) => dataEnvio(d) && temMetrica(d)).forEach((d) => { const em = metricasDisparo(d).email; const pa = pastaDe(d);
     out.push({ f: visaoDe(d), nome: `${pa ? pa.nome + " · " : ""}${d.nome || ""}`, sub: d.segmento || "", data: String(dataEnvio(d)).slice(0, 10),
       gancho: d.gancho || "", assunto: d.carta || "", carta: d.carta_texto || "", ...nums(d), resp: em.respostas || 0, orc: em.pedidos || 0, ir: `disparo:${d.id}`, editar: d.manual ? `fid-editar:${d.id}` : "" }); });
   return out.sort((a, b) => String(b.data).localeCompare(String(a.data)));
@@ -2374,7 +2367,7 @@ const GUIA_PAINEL = [
       "Em <b>Painel › Orçamentos</b>, todos aparecem juntos, do e-mail e do WhatsApp, com filtro por mês e canal e busca por fornecedor ou comprador.",
       "O detalhe do orçamento só aparece para quem opera, porque tem os contatos do comprador."] },
     { ic: "ti-refresh", titulo: "Reativação e Institucional", serve: "Disparos para quem já cotou (por produto ou por segmento) e disparos por segmento.", ir: "inicio", rotIr: "Abrir a Reativação", passos: [
-      "Reativação: abra a visão (<b>Por produto</b> ou <b>Por segmento</b>), a pasta e o disparo. Na lista do WhatsApp, <b>Abrir conversa</b> abre o WhatsApp com a mensagem pronta; marque o envio e a resposta lead a lead. Os leads do e-mail estão na base, no botão de baixar.",
+      "Reativação: abra a visão (<b>Por produto</b> ou <b>Por segmento</b>) e o disparo. Na lista do WhatsApp, <b>Abrir conversa</b> abre o WhatsApp com a mensagem pronta; marque o envio e a resposta lead a lead. Os leads do e-mail estão na base, no botão de baixar.",
       "Nos disparos lançados no painel, <b>Subir a lista do WhatsApp</b> monta a lista lead a lead, igual à do ColdZap. Os números do WhatsApp do disparo passam a vir dela.",
       "Na ficha do disparo, <b>Base de disparo · Abrir a base</b> mostra a base usada: o link colado no formulário ou, quando a base foi montada no painel, o Excel com os critérios e o destino de cada lead.",
       "Institucional: <b>Novo disparo institucional</b> com o segmento, a base e os números do BillionMail.",
@@ -2446,7 +2439,7 @@ const RESUMO_FRENTES = [
 /* O que falta enviar, lançar ou conferir, calculado a partir dos dados. Alertas (números que não fecham) vêm primeiro. */
 function pendencias() {
   const p = [];
-  state.disparos.filter((d) => !d.manual && !d.enviado_em).forEach((d) => { const pa = state.pastas.find((x) => x.id === d.pasta);
+  state.disparos.filter((d) => !d.manual && !d.enviado_em).forEach((d) => { const pa = pastaDe(d);
     p.push({ ic: "ti-hourglass", t: `${pa ? pa.nome + " · " : ""}${d.nome}: aguardando envio`, s: `${metricasDisparo(d).geral.total} leads preparados em ${fmtData(d.data)}`, ir: `disparo:${d.id}` }); });
   state.disparos.filter((d) => (d.manual ? !!dataEnvio(d) && !!num(d.base_limpa_email) : d.enviado_em) && !(d.bm && +d.bm.enviados)).forEach((d) =>
     p.push({ ic: "ti-mail", t: `${d.nome}: lançar os números do BillionMail`, s: "Enviados, entregues, abertos, cliques e bounce", ir: `disparo:${d.id}` }));
@@ -2471,7 +2464,7 @@ function pendencias() {
 /* Linha do tempo: o que foi preparado e enviado, do mais recente para o mais antigo. */
 function atividades() {
   const ev = [];
-  state.disparos.forEach((d) => { const pa = state.pastas.find((x) => x.id === d.pasta)?.nome || "Reativação";
+  state.disparos.forEach((d) => { const pa = pastaDe(d)?.nome || "Reativação";
     if (d.manual) { if (d.data) ev.push({ data: d.data, cls: "fid", t: `${pa} · ${d.nome} ${d.data > hojeLocal() ? "programado" : "enviado"}`, s: `Reativação · ${VISOES[visaoDe(d)].nome.toLowerCase()}${d.segmento ? " · " + d.segmento : ""}`, ir: `disparo:${d.id}` }); return; }
     if (d.enviado_em) ev.push({ data: d.enviado_em, cls: "fid", t: `${pa} · ${d.nome} enviado`, s: `Reativação · ${metricasDisparo(d).geral.total} leads`, ir: `disparo:${d.id}` });
     if (d.data) ev.push({ data: d.data, cls: "fid", t: `${pa} · ${d.nome} preparado`, s: `Reativação · ${metricasDisparo(d).geral.total} leads`, ir: `disparo:${d.id}` }); });
@@ -2656,7 +2649,7 @@ function telaEstrategia() {
   if (e.classes?.length && state.leadsOk) {
     const ult = [...state.disparos].sort((a, b) => (b.data || "").localeCompare(a.data || ""))[0];
     if (ult) { contagem = { A: 0, B: 0, C: 0, FORA: +ult.fora || 0 }; state.leads.forEach((l) => { if (l.disparo === ult.id && contagem[l.classe] != null) contagem[l.classe]++; });
-      ref = `${ult.nome}${state.pastas.find((p) => p.id === ult.pasta) ? " de " + state.pastas.find((p) => p.id === ult.pasta).nome : ""}`; }
+      ref = `${ult.nome}${pastaDe(ult) ? " de " + pastaDe(ult).nome : ""}`; }
   }
   return `<div class="pilha">
     <nav class="sumario" aria-label="Nesta página">${partes.map(([id, ic, nome]) => `<button type="button" data-rolar="${id}"><i class="ti ${ic}" aria-hidden="true"></i>${nome}</button>`).join("")}</nav>
@@ -2762,7 +2755,7 @@ async function baixar(id, btn) {
       XLSX.utils.book_append_sheet(wb, w3, "Respostas");
     }
     const buf = XLSX.write(wb, { bookType: "xlsx", type: "array" });
-    const pasta = state.pastas.find((p) => p.id === d.pasta)?.nome || "Disparo";
+    const pasta = pastaDe(d)?.nome || "Disparo";
     await state.downloads.save({ filename: `${pasta} - ${d.nome} - base.xlsx`, data: new Blob([buf]) });
     if (msg) msg.textContent = "Arquivo salvo.";
   } catch (e) {
@@ -2817,13 +2810,13 @@ async function relatorioMensal(btn) {
     ["Visões dos disparos do mês", [...new Set(doMes.map((d) => VISOES[visaoDe(d)].nome))].join(" e ") || "—"],
   ], [44, 14, 14, 12, 14, 12, 18, 16, 16, 12]);
   aba(wb, "Por disparo", [["Pasta", "Disparo", "Visão", "Enviado em", "Canal", ...CAB_M],
-    ...mm.flatMap(({ d, m }) => { const p = state.pastas.find((x) => x.id === d.pasta)?.nome || "";
+    ...mm.flatMap(({ d, m }) => { const p = pastaDe(d)?.nome || "";
       const v = VISOES[visaoDe(d)].nome; const e = fmtData(dataEnvio(d));
       return [[p, d.nome, v, e, "Total", ...linhaM(m.geral)], [p, d.nome, v, e, "E-mail", ...linhaM(m.email)], [p, d.nome, v, e, "WhatsApp", ...linhaM(m.whatsapp)]]; })],
     [16, 16, 16, 12, 10, 10, 12, 10, 12, 10, 16, 14]);
   if (state.leadsOk) aba(wb, "Respostas do mês", [["Data da resposta", "Pasta", "Disparo", "Empresa", "Nome", "E-mail", "Canal", "Resposta", "Orçamento gerado", "Observação"],
     ...resp.sort((a, b) => a.respondido_em.localeCompare(b.respondido_em)).map((l) => { const d = state.disparos.find((x) => x.id === l.disparo) || {};
-      return [fmtData(l.respondido_em), state.pastas.find((p) => p.id === d.pasta)?.nome || "", d.nome || "", l.empresa, l.nome, l.email, l.canal === "whatsapp" ? "WhatsApp" : "E-mail", STATUS[l.status], l.pedido_cadastrado ? "Sim" : "Não", l.obs || ""]; })],
+      return [fmtData(l.respondido_em), pastaDe(d)?.nome || "", d.nome || "", l.empresa, l.nome, l.email, l.canal === "whatsapp" ? "WhatsApp" : "E-mail", STATUS[l.status], l.pedido_cadastrado ? "Sim" : "Não", l.obs || ""]; })],
     [14, 12, 12, 30, 16, 32, 10, 16, 16, 40]);
   await salvarXlsx(wb, `Relatório de reativação - ${nomeMes(mes)}.xlsx`, "relMsg");
   btn.disabled = false;
@@ -2924,7 +2917,7 @@ async function baixarDadosGeral(btn) {
     /* 7. Reativação por disparo e canal */
     const r7 = wb.addWorksheet("Reativação"); titulo(r7, "Reativação por disparo e canal", gerado);
     tabela(r7, 4, ["Pasta", "Disparo", "Visão", "Enviado em", "Canal", "Enviados", "Responderam", "% resposta", "Interessados", "Orçamentos", "% orçamento / resposta"], [16, 22, 16, 12, 10, 10, 12, 10, 12, 11, 13], [8, 11]);
-    t.ds.forEach((d) => { const m = metricasDisparo(d); const p = state.pastas.find((x) => x.id === d.pasta)?.nome || ""; const v = VISOES[visaoDe(d)]?.nome || ""; const e = dataEnvio(d) ? fmtData(dataEnvio(d)) : "";
+    t.ds.forEach((d) => { const m = metricasDisparo(d); const p = pastaDe(d)?.nome || ""; const v = VISOES[visaoDe(d)]?.nome || ""; const e = dataEnvio(d) ? fmtData(dataEnvio(d)) : "";
       [["Total", m.geral], ["E-mail", m.email], ["WhatsApp", m.whatsapp]].forEach(([c, x]) => r7.addRow([p, d.nome, v, e, c, x.enviados, x.respostas, taxa(x.respostas, x.enviados), x.interessados, x.pedidos, taxa(x.pedidos, x.respostas)])); });
 
     const buf = await wb.xlsx.writeBuffer();
@@ -2948,7 +2941,7 @@ function salvarPdfGeral() {
    Mensagem, Abrir conversa, Enviado?, Respondeu?, Orçamento?, Enviado), depois E-mail, E-mail personalizado, Campanha e Textos. */
 async function baixarCampanha(id, btn) {
   const d = state.disparos.find((x) => x.id === id); const c = d.campanha || {}; const msg = $("dlMsg"); btn.disabled = true;
-  const p = state.pastas.find((x) => x.id === d.pasta)?.nome || "";
+  const p = pastaDe(d)?.nome || "";
   try {
     const wb = new ExcelJS.Workbook();
     const larguras = (ws, ls) => ls.forEach((w, i) => { if (w) ws.getColumn(i + 1).width = w; });
@@ -3177,7 +3170,7 @@ document.addEventListener("change", (ev) => {
   if (el.id === "czMes") { state.czMes = el.value; return render(); }
   if (el.id === "fidMes") { state.fidMes = el.value; return render(); }
   if (el.id === "geralMes") { state.geralMes = el.value; return render(); }
-  if (el.id === "f_visao") { const c = $("campoSeg"); if (c) c.hidden = el.value !== "necessidade"; return; }
+  if (el.id === "f_visao") { const c = $("campoSeg"); if (c) c.hidden = el.value !== "necessidade"; const cp = $("campoPasta"); if (cp) cp.hidden = el.value === "necessidade"; return; }
   if (el.dataset.bm) return salvarBm(el);
   const trz = el.closest("tr[data-cz]");
   if (trz && el.dataset.cf && el.dataset.cf !== "obs") {
