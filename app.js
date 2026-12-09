@@ -618,7 +618,7 @@ function funilEmail(d, me) {
     ["Abertos", campo("opened_pct", true), n(f.abertos), "Opened · é o % lido"],
     ["Cliques", campo("clicked_pct", true), n(f.cliques), "Clicked"],
     ["Bounce", campo("bounced_pct", true), n(f.bounces), "Bounced · e-mail que voltou"],
-    ["Respostas", "", me.respostas, (d.manual ? "Lançadas em Editar disparo" : "Marcadas na lista de leads") + (ent ? ` · ${br(pct(me.respostas, ent))}% dos entregues` : "")],
+    ["Respostas", "", me.respostas, (d.manual ? "Lançadas em Editar disparo" : "Os leads do e-mail ficam na base, no botão de baixar") + (ent ? ` · ${br(pct(me.respostas, ent))}% dos entregues` : "")],
     ["Orçamentos", "", me.pedidos, [ent ? `${br(pct(me.pedidos, ent))}% dos entregues` : "", me.respostas ? `${br(pct(me.pedidos, me.respostas))}% das respostas` : ""].filter(Boolean).join(" · ") || "Orçamentos gerados pelas respostas"],
   ];
   const visual = f.env ? `<div class="painel">${funil([
@@ -640,12 +640,14 @@ async function salvarBm(el) {
   catch (e) { el.disabled = false; el.setCustomValidity("Não foi possível salvar"); el.reportValidity(); }
 }
 
-/* Leads do disparo com os filtros da tela (busca, canal e resposta): WhatsApp primeiro, por dia e empresa. */
+/* Leads do WhatsApp do disparo com os filtros da tela (busca e resposta), por dia e empresa.
+   Os do e-mail não aparecem na tela (pedido dela em 09/12): ficam na base, no botão de baixar, e continuam contando nos números. */
+const fidWaDo = (id) => state.leads.filter((l) => l.disparo === id && l.canal === "whatsapp");
 function fidFiltrados(id) {
   const q = state.busca.trim().toLowerCase();
-  return state.leads.filter((l) => l.disparo === id && (!state.canal || l.canal === state.canal) && (!state.status || (l.status || "aguardando") === state.status) &&
-      (!q || [l.empresa, l.nome, l.email].some((v) => (v || "").toLowerCase().includes(q))))
-    .sort((a, b) => (a.canal === b.canal ? (a.dia || "").localeCompare(b.dia || "") || (a.empresa || a.nome || "").localeCompare(b.empresa || b.nome || "") : a.canal === "whatsapp" ? -1 : 1));
+  return fidWaDo(id).filter((l) => (!state.status || (l.status || "aguardando") === state.status) &&
+      (!q || [l.empresa, l.nome, l.email, l.celular].some((v) => (v || "").toLowerCase().includes(q))))
+    .sort((a, b) => (a.dia || "").localeCompare(b.dia || "") || (a.empresa || a.nome || "").localeCompare(b.empresa || b.nome || ""));
 }
 /* Seleção em massa: só os leads do WhatsApp têm envio lead a lead (o e-mail é marcado de uma vez no "Envio do e-mail"). */
 const fidWhats = (ls) => ls.filter((l) => l.canal === "whatsapp").map((l) => l._id);
@@ -688,7 +690,8 @@ async function aplicarFidSel(enviado) {
 
 function blocoLeads(d) {
   if (!state.leadsOk) return `<div class="empty">A lista de leads fica visível só para quem opera os disparos.</div>`;
-  const todos = state.leads.filter((l) => l.disparo === d.id);
+  const todos = fidWaDo(d.id);
+  if (!todos.length) return `<div class="empty">Este disparo não tem leads do WhatsApp. Os leads do e-mail estão na base, no botão de baixar.</div>`;
   const ls = fidFiltrados(d.id); const ed = state.podeEditar; const ws = fidWhats(ls);
   const sel = ed && ws.length; const nSel = ws.filter((x) => state.fidSel.has(x)).length;
   const dis = state.podeEditar ? "" : " disabled";
@@ -696,24 +699,24 @@ function blocoLeads(d) {
     const st = l.status || "aguardando";
     return `<tr data-id="${esc(l._id)}">
       ${sel ? `<td class="sel">${l.canal === "whatsapp" ? `<input type="checkbox" data-fidsel="${esc(l._id)}" aria-label="Selecionar ${esc(l.empresa || l.nome || "lead")}"${state.fidSel.has(l._id) ? " checked" : ""}>` : ""}</td>` : ""}
-      <td><div class="who"><b>${esc(l.empresa || l.nome || "Sem nome")}</b><small>${esc(l.empresa ? l.nome : "")}${l.empresa && l.nome ? " · " : ""}${esc(l.email)}</small></div></td>
-      <td><span class="tag ${l.canal}">${l.canal === "whatsapp" ? "WhatsApp" : "E-mail"}</span>${l.dia ? `<br><span class="note">${esc(l.dia)}</span>` : ""}${l.classe ? `<br><span class="note">Classe ${esc(l.classe)}${l.carta ? ` · ${esc(l.carta)}` : ""}</span>` : ""}</td>
+      <td><div class="who"><b>${esc(l.empresa || l.nome || "Sem nome")}</b><small>${esc(l.empresa ? l.nome : "")}${l.empresa && l.nome && l.celular ? " · " : ""}${esc(l.celular || "")}</small></div></td>
+      <td style="white-space:nowrap">${esc(l.dia || "")}</td>
       <td><div class="pedido" title="${esc(l.o_que_pediu || "")}">${esc(l.o_que_pediu || "")}</div><span class="note">cotou em ${fmtData(l.cotou_em)}</span></td>
-      <td>${l.canal === "whatsapp" ? `<label class="check"><input type="checkbox" data-f="enviado" id="env-${esc(l._id)}"${l.enviado ? " checked" : ""}${dis}> Enviado</label>` : d.enviado_em ? `<span class="note">enviado em ${fmtData(d.enviado_em)}</span>` : `<span class="note">aguardando disparo</span>`}</td>
+      <td>${linkWa(l.numero_whatsapp, l.whatsapp_msg)}</td>
+      <td><label class="check"><input type="checkbox" data-f="enviado" id="env-${esc(l._id)}"${l.enviado ? " checked" : ""}${dis}> Enviado</label></td>
       <td><select data-f="status" id="st-${esc(l._id)}" class="st-${st}" aria-label="Resposta"${dis}>${Object.entries(STATUS).map(([k, v]) => `<option value="${k}"${k === st ? " selected" : ""}>${v}</option>`).join("")}</select></td>
       <td><label class="check"><input type="checkbox" data-f="pedido_cadastrado" id="ped-${esc(l._id)}"${l.pedido_cadastrado ? " checked" : ""}${dis}> Sim</label></td>
       <td><input type="text" class="obs" data-f="obs" id="obs-${esc(l._id)}" value="${esc(l.obs || "")}" placeholder="Anotação"${dis}></td></tr>`;
   }).join("");
-  return `<details class="leads" id="leadsDet"${state.leadsAberto ? " open" : ""}><summary>Leads do disparo <span class="note" style="font:400 13px var(--body)">${todos.length} leads · marque aqui as respostas</span></summary>
+  return `<details class="leads" id="leadsDet"${state.leadsAberto ? " open" : ""}><summary><span><i class="ti ti-brand-whatsapp" aria-hidden="true"></i> Leads do WhatsApp</span> <span class="note" style="font:400 13px var(--body)">${todos.length} leads · abra a conversa e marque o envio e a resposta</span></summary>
     <div class="leads-body">
       ${sel ? `<div class="selecao" id="fidSelBar">${barraFidSel(ls)}</div>` : ""}
       <div class="filters">
-        <input type="search" id="busca" value="${esc(state.busca)}" placeholder="Buscar por empresa, nome ou e-mail" aria-label="Buscar lead">
-        <select id="fCanal" aria-label="Filtrar canal"><option value="">Todos os canais</option><option value="whatsapp"${state.canal === "whatsapp" ? " selected" : ""}>WhatsApp</option><option value="email"${state.canal === "email" ? " selected" : ""}>E-mail</option></select>
+        <input type="search" id="busca" value="${esc(state.busca)}" placeholder="Buscar por empresa, nome ou celular" aria-label="Buscar lead">
         <select id="fStatus" aria-label="Filtrar resposta"><option value="">Todas as respostas</option>${Object.entries(STATUS).map(([k, v]) => `<option value="${k}"${state.status === k ? " selected" : ""}>${v}</option>`).join("")}</select>
       </div>
       <div class="status-line" id="statusLine" role="status"></div>
-      ${ls.length ? `<div class="tbl-wrap"><table><thead><tr>${sel ? `<th class="sel"><input type="checkbox" id="fidSelTh" aria-label="Selecionar todos os leads do WhatsApp"${nSel && nSel === ws.length ? " checked" : ""}></th>` : ""}<th>Lead</th><th>Canal</th><th>O que pediu</th><th>Envio</th><th>Resposta</th><th>Orçamento gerado</th><th>Observação</th></tr></thead><tbody>${linhas}</tbody></table></div>` : `<div class="empty">Nenhum lead com esses filtros.</div>`}
+      ${ls.length ? `<div class="tbl-wrap"><table><thead><tr>${sel ? `<th class="sel"><input type="checkbox" id="fidSelTh" aria-label="Selecionar todos os leads do WhatsApp"${nSel && nSel === ws.length ? " checked" : ""}></th>` : ""}<th>Lead</th><th>Dia</th><th>O que pediu</th><th>Mensagem</th><th>Envio</th><th>Resposta</th><th>Orçamento</th><th>Observação</th></tr></thead><tbody>${linhas}</tbody></table></div>` : `<div class="empty">Nenhum lead com esses filtros.</div>`}
     </div></details>`;
 }
 
@@ -1038,6 +1041,11 @@ async function aplicarCzSel(valor, btn) {
     aviso("Não foi possível salvar. Tente de novo em alguns segundos.", true);
   }
 }
+/* Abrir conversa no WhatsApp com a mensagem já escrita, e a mensagem para conferir (ColdZap e Reativação). */
+function linkWa(numero, msg) {
+  const link = numero ? `https://wa.me/${encodeURIComponent(numero)}?text=${encodeURIComponent(msg || "")}` : "";
+  return `${link ? `<a class="wa" href="${esc(link)}" target="_blank" rel="noopener">Abrir conversa</a>` : `<span class="note">sem celular</span>`}${msg ? `<details class="msg"><summary>Ver mensagem</summary><div class="msg-txt">${esc(msg)}</div></details>` : ""}`;
+}
 function blocoCzLeads(d) {
   if (!state.czOk) return `<div class="empty" id="czLeads">A lista de leads fica visível só para quem opera os disparos.</div>`;
   const todos = state.czLeads.filter((l) => l.disparo === d.id);
@@ -1046,13 +1054,12 @@ function blocoCzLeads(d) {
   const dis = state.podeEditar ? "" : " disabled";
   const linhas = ls.map((l) => {
     const st = l.status || "aguardando"; const en = l.envio || "";
-    const link = l.numero ? `https://wa.me/${encodeURIComponent(l.numero)}?text=${encodeURIComponent(l.mensagem || "")}` : "";
     return `<tr data-cz="${esc(l._id)}">
       ${ed ? `<td class="sel"><input type="checkbox" data-czsel="${esc(l._id)}" aria-label="Selecionar ${esc(l.empresa || l.nome || "lead")}"${state.czSel.has(l._id) ? " checked" : ""}></td>` : ""}
       <td class="num">${l.ordem || ""}</td>
       <td><div class="who"><b>${esc(l.empresa || l.nome || "Sem nome")}</b><small>${esc(l.empresa ? l.nome : "")}${l.empresa && l.nome ? " · " : ""}${esc(l.celular || "")}</small></div></td>
       <td><div class="pedido" title="${esc(l.produto_cotado || "")}${l.produto_cotado && l.o_que_pediu ? " · " : ""}${esc(l.o_que_pediu || "")}">${esc(l.produto_cotado || "")}${l.produto_cotado && l.o_que_pediu ? " · " : ""}${esc(l.o_que_pediu || "")}</div>${l.cotou_em ? `<span class="note">cotou em ${fmtData(l.cotou_em)}</span>` : ""}</td>
-      <td>${link ? `<a class="wa" href="${esc(link)}" target="_blank" rel="noopener">Abrir conversa</a>` : `<span class="note">sem celular</span>`}${l.mensagem ? `<details class="msg"><summary>Ver mensagem</summary><div class="msg-txt">${esc(l.mensagem)}</div></details>` : ""}</td>
+      <td>${linkWa(l.numero, l.mensagem)}</td>
       <td><select data-cf="envio" id="czenv-${esc(l._id)}" class="env-${en}" aria-label="Envio"${dis}>${Object.entries(ENVIO).map(([k, v]) => `<option value="${k}"${k === en ? " selected" : ""}>${v}</option>`).join("")}</select></td>
       <td><select data-cf="status" id="czst-${esc(l._id)}" class="st-${st}" aria-label="Resposta"${dis}>${Object.entries(STATUS).map(([k, v]) => `<option value="${k}"${k === st ? " selected" : ""}>${v}</option>`).join("")}</select></td>
       <td><label class="check"><input type="checkbox" data-cf="orcamento" id="czped-${esc(l._id)}"${l.orcamento ? " checked" : ""}${dis}> Sim</label>${l.orcamento ? `<input type="text" class="orc-id" data-cf="orc_id" id="czorc-${esc(l._id)}" value="${esc(l.orc_id || idDoLead(l))}" placeholder="Nº do orçamento" inputmode="numeric" aria-label="Número do orçamento"${dis}>` : ""}</td>
@@ -2367,7 +2374,7 @@ const GUIA_PAINEL = [
       "Em <b>Painel › Orçamentos</b>, todos aparecem juntos, do e-mail e do WhatsApp, com filtro por mês e canal e busca por fornecedor ou comprador.",
       "O detalhe do orçamento só aparece para quem opera, porque tem os contatos do comprador."] },
     { ic: "ti-refresh", titulo: "Reativação e Institucional", serve: "Disparos para quem já cotou (por produto ou por segmento) e disparos por segmento.", ir: "inicio", rotIr: "Abrir a Reativação", passos: [
-      "Reativação: abra a visão (<b>Por produto</b> ou <b>Por segmento</b>), a pasta e o disparo; marque envios e respostas lead a lead.",
+      "Reativação: abra a visão (<b>Por produto</b> ou <b>Por segmento</b>), a pasta e o disparo. Na lista do WhatsApp, <b>Abrir conversa</b> abre o WhatsApp com a mensagem pronta; marque o envio e a resposta lead a lead. Os leads do e-mail estão na base, no botão de baixar.",
       "Nos disparos lançados no painel, <b>Subir a lista do WhatsApp</b> monta a lista lead a lead, igual à do ColdZap. Os números do WhatsApp do disparo passam a vir dela.",
       "Na ficha do disparo, <b>Base de disparo · Abrir a base</b> mostra a base usada: o link colado no formulário ou, quando a base foi montada no painel, o Excel com os critérios e o destino de cada lead.",
       "Institucional: <b>Novo disparo institucional</b> com o segmento, a base e os números do BillionMail.",
