@@ -24,7 +24,7 @@ const GANCHO_SOBRE = {
 };
 const familiaDe = (g) => (GANCHOS.find(([, l]) => l.includes(g)) || ["Outro"])[0];
 const state = {
-  pastas: [], estrategia: null, disparos: [], leads: [], bases: {}, inst: [], cm: [], cz: [], czLeads: [], carregado: {}, czSel: new Set(), fidSel: new Set(),
+  pastas: [], estrategia: null, disparos: [], leads: [], bases: {}, inst: [], cm: [], cz: [], czFid: [], czLeads: [], carregado: {}, czSel: new Set(), fidSel: new Set(),
   downloads: null, leadsOk: false, czOk: false, orcs: [], orcOk: false, orcErro: false, podeEditar: true, rota: { tipo: "inicio" }, vista: "caixas",
   busca: "", canal: "", status: "", envio: "", leadsAberto: false, instMes: "", geralMes: "", cmMes: "", czMes: "", gMes: "", gFrente: "", editMeta: false, fidMes: "", cmBusca: "", czBuscaLista: "", instBusca: "",
   orcMes: "", orcCanal: "", orcBusca: "",
@@ -105,13 +105,17 @@ function calc(leads, disp) {
   return r;
 }
 /* Disparo lançado no painel ("manual"): os números vêm do formulário Novo disparo, não da lista de leads.
-   E-mail: enviados = Success do BillionMail (ou a base limpa, se o Success ainda não foi lançado). WhatsApp: o que foi digitado. */
+   E-mail: enviados = Success do BillionMail (ou a base limpa, se o Success ainda não foi lançado).
+   WhatsApp: a lista de leads do disparo (igual à do ColdZap), quando existe; sem lista, o que foi digitado. */
 function fidManual(d) {
   const r = d.retorno || {}; const e = r.email || {}; const w = r.whatsapp || {};
   const enviou = !!dataEnvio(d); const limpa = num(d.base_limpa_email); const succ = num(d.bm?.enviados);
   const emEnv = enviou ? succ ?? limpa ?? 0 : 0; const emTotal = enviou ? emEnv : limpa ?? 0;
   const canal = (total, env, x) => ({ total, enviados: env, respostas: num(x.respostas) || 0, interessados: num(x.interessados) || 0, sairam: num(x.sairam) || 0, pedidos: num(x.pedidos) || 0, voltaram: 0 });
-  const email = canal(emTotal, emEnv, e); const wEnv = num(w.enviados) || 0; const whatsapp = canal(Math.max(num(w.total) || 0, wEnv), wEnv, w);
+  const email = canal(emTotal, emEnv, e); const wEnv = num(w.enviados) || 0;
+  const z = czDoFid(d.id); const zm = z && czMetricas(z);
+  const whatsapp = zm ? { total: zm.total, enviados: zm.enviados, respostas: zm.respostas, interessados: zm.interessados, sairam: zm.sairam, pedidos: zm.orcamentos, voltaram: 0 }
+    : canal(Math.max(num(w.total) || 0, wEnv), wEnv, w);
   return { geral: somar([email, whatsapp]), email, whatsapp };
 }
 /* Data em que o disparo saiu: na lista de leads é o "Envio do e-mail"; no disparo lançado é a data do disparo, se já chegou. */
@@ -143,6 +147,7 @@ function hashDe(r) {
   if (r.tipo === "cmf") return "cmf-" + encodeURIComponent(r.id);
   if (r.tipo === "cz-nova") return "coldzap-nova" + (r.id ? "-" + encodeURIComponent(r.id) : "");
   if (r.tipo === "cz-editar") return "coldzap-editar-" + r.id;
+  if (r.tipo === "fidzap") return "whatsapp-" + r.id;
   if (r.tipo === "fid-novo") return "fidelizacao-novo-" + r.id;
   if (r.tipo === "fid-editar") return "editar-" + r.id;
   if (r.tipo === "visao") return "fid-" + r.id;
@@ -187,6 +192,7 @@ function rotaDoHash() {
   if (h.startsWith("cz-")) return { tipo: "czd", id: h };
   if (h.startsWith("fidelizacao-novo-")) return { tipo: "fid-novo", id: h.slice(17) === "necessidade" ? "necessidade" : "produto" };
   if (h.startsWith("editar-")) return { tipo: "fid-editar", id: h.slice(7) };
+  if (h.startsWith("whatsapp-")) return { tipo: "fidzap", id: h.slice(9) };
   if (state.disparos.some((d) => d.id === h)) return { tipo: "disparo", id: h };
   if (state.pastas.some((p) => p.id === h)) return { tipo: "pasta", id: h };
   return { tipo: "geral" };
@@ -222,6 +228,9 @@ function crumbs() {
     if (p) parts.push(`<button type="button" data-ir="pasta:${esc(p.id)}">${esc(p.nome)}</button>`);
     parts.push(`<span aria-current="page">${esc(d?.nome)}</span>`);
   }
+  if (r.tipo === "fidzap") { const d = state.disparos.find((x) => x.id === r.id); const p = state.pastas.find((x) => x.id === d?.pasta);
+    parts = [`<button type="button" data-ir="inicio">Reativação</button>`, ...(p ? [`<button type="button" data-ir="pasta:${esc(p.id)}">${esc(p.nome)}</button>`] : []),
+      ...(d ? [`<button type="button" data-ir="disparo:${esc(d.id)}">${esc(d.nome)}</button>`] : []), `<span aria-current="page">Lista do WhatsApp</span>`]; }
   if (r.tipo === "visao") parts = [`<button type="button" data-ir="inicio">Reativação</button>`, `<span aria-current="page">${VISOES[r.id]?.nome || ""}</span>`];
   if (r.tipo === "fid-novo") parts = [`<button type="button" data-ir="inicio">Reativação</button>`, `<button type="button" data-ir="visao:${esc(r.id)}">${VISOES[r.id]?.nome || ""}</button>`, `<span aria-current="page">Novo disparo</span>`];
   if (r.tipo === "fid-editar") { const d = state.disparos.find((x) => x.id === r.id);
@@ -450,6 +459,14 @@ function telaDisparo(id) {
     <section>${blocoLeads(d)}</section></div>`;
 }
 
+/* Base de disparo, como no Cold mail: o link colado no formulário ou, quando a base foi gravada no painel
+   (coleção bases, só para operadores), o Excel gerado na hora com os critérios e o destino de cada lead. */
+function baseDisparo(d) {
+  if (d.base_link && /^https?:\/\//.test(d.base_link)) return `<div><dt>Base de disparo</dt><dd><a href="${esc(d.base_link)}" target="_blank" rel="noopener">Abrir a base</a></dd></div>`;
+  if (state.bases[d.id]?.linhas?.length && state.downloads && window.XLSX) return `<div><dt>Base de disparo</dt><dd><button type="button" class="linkbtn" data-baixar="${esc(d.id)}" title="Baixa a base em Excel">Abrir a base</button></dd></div>`;
+  return "";
+}
+
 /* Ficha de um disparo lançado no painel: os números vêm do formulário (não há lista de leads). */
 function telaFidManual(d, p) {
   cab(`${p.nome ? p.nome + " · " : ""}${d.nome}`, d.segmento ? `Segmento: ${d.segmento}` : d.carta || "");
@@ -461,7 +478,8 @@ function telaFidManual(d, p) {
       ${d.segmento ? `<div><dt>Segmento</dt><dd>${esc(d.segmento)}</dd></div>` : ""}
       <div><dt>Data do disparo</dt><dd>${d.data ? fmtData(d.data) : "Sem data"}</dd></div>
       ${d.remetente ? `<div><dt>Remetente</dt><dd>${esc(d.remetente)}</dd></div>` : ""}
-      <div><dt>Canais</dt><dd>${num(d.base_limpa_email) ?? 0} por e-mail · ${num(w.total) ?? num(w.enviados) ?? 0} por WhatsApp</dd></div>
+      ${baseDisparo(d)}
+      <div><dt>Canais</dt><dd>${num(d.base_limpa_email) ?? 0} por e-mail · ${mm.whatsapp.total} por WhatsApp</dd></div>
       ${d.carta ? `<div class="largo"><dt>Carta</dt><dd>${esc(d.carta)}</dd></div>` : ""}
       ${d.obs ? `<div class="largo"><dt>Observação</dt><dd>${esc(d.obs)}</dd></div>` : ""}
     </dl>
@@ -470,7 +488,19 @@ function telaFidManual(d, p) {
     ${painel("h-fg", "ti-filter", "Funil do disparo", "E-mail e WhatsApp juntos", funil(fidEtapas(mm.geral), "var(--f-fid)"))}
     ${secao("h-fun", "ti-mail", "Funil do e-mail", "Copie da tela de Analytics do BillionMail: o Success e os percentuais, como aparecem", funilEmail(d, mm.email))}
     ${secao("h-can", "ti-arrows-split-2", "E-mail × WhatsApp", "Percentuais sobre os enviados em cada canal", canais(mm))}
+    ${blocoFidZap(d)}
   </div>`;
+}
+/* Lista do WhatsApp do disparo da Reativação: a mesma lista do ColdZap (lead a lead), ligada ao disparo pelo fid_disparo. */
+function blocoFidZap(d) {
+  const z = czDoFid(d.id);
+  if (!z) return czPodeCriar() ? secao("h-fz", "ti-brand-whatsapp", "Lista do WhatsApp", "", `<div class="analise-nota"><i class="ti ti-brand-whatsapp" aria-hidden="true"></i><span>Os leads deste disparo que vão pelo WhatsApp ainda não estão no painel. Suba a planilha do WhatsApp e marque o envio, a resposta e o orçamento lead a lead, como no ColdZap. Os números do WhatsApp do disparo passam a vir da lista. <button type="button" class="linkbtn" data-ir="fidzap:${esc(d.id)}">Subir a lista do WhatsApp</button></span></div>`) : "";
+  const m = czMetricas(z);
+  const acoes = [czPodeCriar() ? `<button type="button" class="btn secundario" data-ir="fidzap:${esc(d.id)}"><i class="ti ti-pencil" aria-hidden="true"></i>Editar lista ou acrescentar leads</button>` : "",
+    state.downloads && window.XLSX && state.czOk ? `<button type="button" class="btn secundario" data-czbaixar="${esc(z.id)}"><i class="ti ti-file-spreadsheet" aria-hidden="true"></i>Baixar lista em Excel</button><span class="note" id="czMsg"></span>` : ""].join("");
+  return `${secao("h-fz", "ti-brand-whatsapp", "Lista do WhatsApp", `${z.data ? "envio em " + fmtData(z.data) : "sem data de envio"}${z.remetente ? " · envia " + esc(z.remetente) : ""}`,
+      `<div class="pilha" style="gap:14px">${acoes ? `<div class="acoes">${acoes}</div>` : ""}${painel("h-fzp", "ti-progress-check", "Andamento dos envios", `${m.enviados + m.nao_existe} de ${m.total} tratados`, `<div class="cz">${czProgresso(m)}</div>`)}</div>`)}
+    <section>${blocoCzLeads(z)}</section>`;
 }
 /* Novo disparo / editar: tudo o que o disparo lançado no painel guarda. */
 function telaFidForm(id, visaoPre) {
@@ -482,7 +512,7 @@ function telaFidForm(id, visaoPre) {
   const vs = visaoDe(d);
   if (novo) d.nome = `Disparo ${state.disparos.filter((x) => x.pasta === d.pasta).length + 1}`;
   cab(novo ? "Novo disparo" : `Editar · ${d.nome}`, novo ? "Registre o disparo e os números. Se ele ainda não saiu, lance só a data e a base; os números entram depois, em Editar disparo." : "Atualize a base, os números do BillionMail e o retorno de cada canal.");
-  const bm = d.bm || {}; const e = d.retorno?.email || {}; const w = d.retorno?.whatsapp || {};
+  const bm = d.bm || {}; const e = d.retorno?.email || {}; const w = d.retorno?.whatsapp || {}; const zf = novo ? null : czDoFid(d.id);
   const dis = state.podeEditar ? "" : " disabled"; const nI = ' min="0" step="1" inputmode="numeric"';
   const f = (k, rot, tipo, val, extra = "", cls = "") => `<label class="campo${cls}" for="f_${k}">${rot}<input type="${tipo}" id="f_${k}" value="${esc(val ?? "")}"${extra}${dis}></label>`;
   const pc = (k, rot) => f(k, rot, "text", bm[k] != null ? br(bm[k]) : "", ' inputmode="decimal" placeholder="ex.: 98,5"');
@@ -498,6 +528,7 @@ function telaFidForm(id, visaoPre) {
       ${f("remetente", "Remetente", "text", d.remetente)}
       ${f("tamanho_base", "Tamanho da base", "number", d.tamanho_base, nI)}
       ${f("base_limpa_email", "Base limpa (e-mails)", "number", d.base_limpa_email, nI)}
+      ${f("base_link", "Base de disparo (link)", "text", d.base_link, ' placeholder="Link da planilha da base"', " largo")}
       ${f("carta", "Carta ou assunto do e-mail", "text", d.carta, "", " largo")}
       <label class="campo" for="f_gancho">Gancho<select id="f_gancho"${dis}>${opcoesGancho(d.gancho)}</select></label>
       <label class="campo largo" for="f_carta_texto">Texto da carta (opcional)<textarea id="f_carta_texto" rows="6" placeholder="Cole a carta como foi para o BillionMail, para ela entrar no estudo dos Ganchos"${dis}>${esc(d.carta_texto || "")}</textarea></label>
@@ -511,11 +542,11 @@ function telaFidForm(id, visaoPre) {
       ${f("e_respostas", "Respostas", "number", e.respostas, nI)}${f("e_interessados", "Interessados", "number", e.interessados, nI)}
       ${f("e_pedidos", "Orçamentos gerados", "number", e.pedidos, nI)}${f("e_sairam", "Pediram para sair", "number", e.sairam, nI)}
     </div></fieldset>
-    <fieldset><legend>WhatsApp</legend><p class="note" style="margin:0">Se o disparo não teve WhatsApp, deixe em branco.</p><div class="campos">
+    ${zf ? `<fieldset><legend>WhatsApp</legend><p class="note" style="margin:0">Os números do WhatsApp vêm da lista de leads deste disparo (${czMetricas(zf).total} leads). Marque o envio, a resposta e o orçamento lead a lead na ficha do disparo.</p></fieldset>` : `<fieldset><legend>WhatsApp</legend><p class="note" style="margin:0">Se o disparo não teve WhatsApp, deixe em branco.</p><div class="campos">
       ${f("w_total", "Leads separados para o WhatsApp", "number", w.total, nI)}${f("w_enviados", "Enviados", "number", w.enviados, nI)}
       ${f("w_respostas", "Respostas", "number", w.respostas, nI)}${f("w_interessados", "Interessados", "number", w.interessados, nI)}
       ${f("w_pedidos", "Orçamentos gerados", "number", w.pedidos, nI)}${f("w_sairam", "Pediram para sair", "number", w.sairam, nI)}
-    </div></fieldset>
+    </div></fieldset>`}
     <div class="acoes">
       ${state.podeEditar ? `<button type="submit" class="btn" id="fidSalvar"><i class="ti ti-device-floppy" aria-hidden="true"></i>${novo ? "Registrar disparo" : "Salvar alterações"}</button>` : ""}
       <button type="button" class="btn secundario" data-ir="${novo ? `visao:${vs}` : `disparo:${esc(id)}`}">Voltar</button>
@@ -537,11 +568,12 @@ async function salvarFid(form) {
   const agora = new Date().toISOString();
   const dados = {
     manual: true, visao, pasta: v("pasta"), segmento: visao === "necessidade" ? v("segmento") : "", nome: v("nome"), data: v("data"),
-    remetente: v("remetente"), carta: v("carta"), gancho: v("gancho"), carta_texto: v("carta_texto"), obs: v("obs"), tamanho_base: n("tamanho_base"), base_limpa_email: n("base_limpa_email"),
+    remetente: v("remetente"), carta: v("carta"), gancho: v("gancho"), carta_texto: v("carta_texto"), obs: v("obs"), tamanho_base: n("tamanho_base"), base_limpa_email: n("base_limpa_email"), base_link: v("base_link"),
     bm: { enviados: n("enviados"), delivered_pct: pc("delivered_pct"), opened_pct: pc("opened_pct"), clicked_pct: pc("clicked_pct"), bounced_pct: pc("bounced_pct") },
     retorno: {
       email: { respostas: n("e_respostas"), interessados: n("e_interessados"), pedidos: n("e_pedidos"), sairam: n("e_sairam") },
-      whatsapp: { total: n("w_total"), enviados: n("w_enviados"), respostas: n("w_respostas"), interessados: n("w_interessados"), pedidos: n("w_pedidos"), sairam: n("w_sairam") },
+      whatsapp: form.dataset.id && czDoFid(form.dataset.id) ? state.disparos.find((x) => x.id === form.dataset.id)?.retorno?.whatsapp || {}
+        : { total: n("w_total"), enviados: n("w_enviados"), respostas: n("w_respostas"), interessados: n("w_interessados"), pedidos: n("w_pedidos"), sairam: n("w_sairam") },
     },
     atualizado_em: agora,
   };
@@ -836,6 +868,12 @@ async function apagarInst(id, btn) {
 }
 
 /* ---------- ColdZap: WhatsApp dos disparos de cold mail por fornecedor, lead a lead ---------- */
+/* A Reativação usa a mesma lista (coleção "coldzap", campo fid_disparo), guardada à parte em state.czFid. */
+const czListaPorId = (id) => state.cz.find((x) => x.id === id) || state.czFid.find((x) => x.id === id);
+const czDoFid = (fid) => state.czFid.find((x) => x.fid_disparo === fid);
+const czIr = (d) => (d.fid_disparo ? `disparo:${d.fid_disparo}` : `czd:${d.id}`);
+/* Lista aberta na tela: a do ColdZap ou a do disparo da Reativação. */
+const czRotaId = () => { const r = state.rota; return r.tipo === "czd" ? r.id : r.tipo === "disparo" ? czDoFid(r.id)?.id || "" : ""; };
 const CZ_ZERO = { total: 0, pendentes: 0, enviados: 0, nao_existe: 0, respostas: 0, interessados: 0, sairam: 0, orcamentos: 0 };
 function czCalc(ls) {
   const r = { ...CZ_ZERO, total: ls.length };
@@ -973,15 +1011,15 @@ function barraSel(ls) {
       : ajuda("Marque os leads na primeira coluna, ou selecione todos, para mudar o envio de uma vez.")}`;
 }
 function atualizarSel() {
-  const r = state.rota; if (r.tipo !== "czd") return;
-  const ls = czFiltrados(r.id); const vis = ls.map((l) => l._id); const n = vis.filter((id) => state.czSel.has(id)).length;
+  const lid = czRotaId(); if (!lid) return;
+  const ls = czFiltrados(lid); const vis = ls.map((l) => l._id); const n = vis.filter((id) => state.czSel.has(id)).length;
   const bar = $("czSelBar"); if (bar) bar.innerHTML = barraSel(ls);
   ["czSelTh", "czSelTodos"].forEach((k) => { const c = $(k); if (c) { c.checked = vis.length > 0 && n === vis.length; c.indeterminate = n > 0 && n < vis.length; } });
   document.querySelectorAll("[data-czsel]").forEach((c) => { c.checked = state.czSel.has(c.dataset.czsel); });
 }
 async function aplicarCzSel(valor, btn) {
-  const r = state.rota; if (!db || r.tipo !== "czd") return;
-  const id = r.id; const aviso = (t, e) => { const l = $("czStatusLine"); if (l) { l.textContent = t; l.classList.toggle("err", !!e); } };
+  const id = czRotaId(); if (!db || !id) return;
+  const aviso = (t, e) => { const l = $("czStatusLine"); if (l) { l.textContent = t; l.classList.toggle("err", !!e); } };
   const alvo = czFiltrados(id).filter((l) => state.czSel.has(l._id) && (l.envio || "") !== valor);
   if (!alvo.length) { state.czSel.clear(); renderCzLeads(); return aviso("Os leads selecionados já estavam assim."); }
   document.querySelectorAll("[data-cz-sel]").forEach((b) => { b.disabled = true; });
@@ -991,7 +1029,7 @@ async function aplicarCzSel(valor, btn) {
     alvo.forEach((l) => lote.update(db.collection("coldzap_leads").doc(l._id), { envio: valor, enviado_em: valor === "enviado" ? agora : "", atualizado_em: agora }));
     await lote.commit();
     alvo.forEach((l) => Object.assign(l, { envio: valor, enviado_em: valor === "enviado" ? agora : "" }));
-    const d = state.cz.find((x) => x.id === id); const extra = {};
+    const d = czListaPorId(id); const extra = {};
     try { await db.collection("coldzap").doc(id).update({ metricas: czCalc(state.czLeads.filter((x) => x.disparo === id)), ...extra }); if (d) Object.assign(d, extra); } catch (e) {}
     state.czSel.clear(); render(); aviso(`${alvo.length} lead(s) marcados como "${ENVIO[valor]}".`);
   } catch (e) {
@@ -1050,7 +1088,7 @@ async function salvarCz(id, campo, valor, el) {
   } finally { el.disabled = !state.podeEditar; }
 }
 async function baixarCz(id, btn) {
-  const d = state.cz.find((x) => x.id === id); btn.disabled = true;
+  const d = czListaPorId(id); btn.disabled = true;
   const ls = state.czLeads.filter((l) => l.disparo === id).sort((a, b) => (a.ordem || 0) - (b.ordem || 0));
   const wb = XLSX.utils.book_new();
   aba(wb, "WhatsApp", [["Ordem", "Nome", "Empresa", "Celular", "E-mail", "O que cotou", "Data da cotação", "Por que está na lista", "Mensagem", "Abrir conversa", "Envio", "Resposta", "Orçamento", "Observação"],
@@ -1177,7 +1215,7 @@ async function czLerArquivo(file) {
 /* Leads que a planilha vai gerar com as colunas escolhidas. Ficam de fora: sem celular válido, repetidos e (na edição) quem já está na lista. */
 function czMontar() {
   const u = state.czUp; if (!u || !u.linhas) return { ok: [], fora: [] };
-  const r = state.rota; const listaId = r.tipo === "cz-editar" ? r.id : "";
+  const r = state.rota; const listaId = r.tipo === "cz-editar" ? r.id : r.tipo === "fidzap" ? czDoFid(r.id)?.id || "" : "";
   const jaNaLista = new Set(listaId ? state.czLeads.filter((l) => l.disparo === listaId).map((l) => l.numero).filter(Boolean) : []);
   const val = (row, k) => { const i = u.mapa[k]; return i === "" || i == null ? "" : row.c[+i] ?? ""; };
   const txt = (row, k) => String(val(row, k)).replace(/\r\n?/g, "\n").trim();
@@ -1236,25 +1274,34 @@ function czRenderResumo() {
 }
 function czNovoId(chave) {
   const base = "cz-" + (String(chave || "").toLowerCase().replace(/\.0$/, "").replace(/[^a-z0-9-]+/g, "-").replace(/^-+|-+$/g, "") || Date.now().toString(36));
-  let id = base; let n = 2; while (state.cz.some((x) => x.id === id)) id = `${base}-${n++}`;
+  let id = base; let n = 2; while (czListaPorId(id)) id = `${base}-${n++}`;
   return id;
 }
-function telaCzForm(id, chavePre) {
-  const novo = !id; const d0 = novo ? null : state.cz.find((x) => x.id === id);
-  const voltar = novo ? (chavePre ? `cmf:${esc(chavePre)}` : "coldzap") : `czd:${esc(id)}`;
-  if (!state.carregado.cz || !state.carregado.czl) { cab("ColdZap", ""); return carregando(); }
-  if (!czPodeCriar()) { cab("ColdZap", ""); return vazio("ti-lock", "Só quem opera os disparos cria e edita listas do ColdZap.", `<button type="button" class="linkbtn" data-ir="coldzap">Voltar para o ColdZap</button>`); }
-  if (!novo && !d0) { cab("ColdZap", ""); return vazio("ti-list-search", "Esta lista não existe.", `<button type="button" class="linkbtn" data-ir="coldzap">Voltar para o ColdZap</button>`); }
+/* fid = id do disparo da Reativação: a lista é o WhatsApp daquele disparo (sem fornecedor nem ID do cliente). */
+function telaCzForm(id, chavePre, fid) {
+  const novo = !id; const d0 = novo ? null : czListaPorId(id);
+  const fd = fid ? state.disparos.find((x) => x.id === fid) : null; const pa = fd ? state.pastas.find((x) => x.id === fd.pasta) : null;
+  const voltar = fid ? `disparo:${esc(fid)}` : novo ? (chavePre ? `cmf:${esc(chavePre)}` : "coldzap") : `czd:${esc(id)}`;
+  const volta = fid ? `<button type="button" class="linkbtn" data-ir="inicio">Voltar para a Reativação</button>` : `<button type="button" class="linkbtn" data-ir="coldzap">Voltar para o ColdZap</button>`;
+  if (!state.carregado.cz || !state.carregado.czl) { cab(fid ? "Lista do WhatsApp" : "ColdZap", ""); return carregando(); }
+  if (!czPodeCriar()) { cab(fid ? "Lista do WhatsApp" : "ColdZap", ""); return vazio("ti-lock", "Só quem opera os disparos cria e edita listas de WhatsApp.", volta); }
+  if (fid && !fd) { cab("Lista do WhatsApp", ""); return vazio("ti-list-search", "Este disparo não existe mais.", volta); }
+  if (!novo && !d0) { cab("ColdZap", ""); return vazio("ti-list-search", "Esta lista não existe.", volta); }
   const semLista = cmFornecedores().filter((f) => !f.cz);
   const fo = novo && chavePre ? cmFornecedores().find((x) => x.k === chavePre) : null;
-  const d = novo ? { empresa: fo?.empresa || "", chave: fo?.chave || "", produto: fo?.produto || "", solicitante: fo?.solicitante || "", data: "", remetente: "", base: "" } : d0;
+  const d = novo ? (fd ? { data: String(fd.data || ""), remetente: "" } : { empresa: fo?.empresa || "", chave: fo?.chave || "", produto: fo?.produto || "", solicitante: fo?.solicitante || "", data: "", remetente: "", base: "" }) : d0;
   const nAtuais = novo ? 0 : state.czLeads.filter((l) => l.disparo === id).length;
-  cab(novo ? "Nova lista do ColdZap" : `Editar lista · ${d.empresa}`, novo
+  if (fd) cab(novo ? "Lista do WhatsApp" : "Editar lista do WhatsApp", novo
+    ? "Suba a planilha com os leads deste disparo que vão pelo WhatsApp. O painel monta um lead por linha, com o link da conversa e a mensagem."
+    : "Corrija a data e quem envia, ou acrescente leads de outra planilha. Os leads e as marcações que já estão aqui continuam.");
+  else cab(novo ? "Nova lista do ColdZap" : `Editar lista · ${d.empresa}`, novo
     ? "Preencha o fornecedor e suba a planilha com os leads que vão pelo WhatsApp. O painel monta um lead por linha, com o link da conversa e a mensagem."
     : "Corrija os dados da lista ou acrescente leads de outra planilha. Os leads e as marcações que já estão aqui continuam.");
   const f = (k, rot, tipo, val, extra = "") => `<label class="campo" for="z_${k}">${rot}<input type="${tipo}" id="z_${k}" value="${esc(val ?? "")}"${extra}></label>`;
-  return `<form id="czForm" class="form" data-id="${esc(id || "")}" data-voltar="${voltar}" novalidate>
-    <fieldset><legend>1. Fornecedor e disparo</legend>
+  return `<form id="czForm" class="form" data-id="${esc(id || "")}" data-fid="${esc(fid || "")}" data-voltar="${voltar}" novalidate>
+    ${fd ? `<fieldset><legend>1. Disparo da Reativação</legend>
+      <p class="note" style="margin:0"><b>${esc(pa?.nome || "Reativação")}${fd.segmento ? " · " + esc(fd.segmento) : ""} · ${esc(fd.nome)}</b>${fd.data ? `, disparo de ${fmtData(fd.data)}` : ""}. Os números do WhatsApp deste disparo passam a vir desta lista.</p>
+      <div class="campos">${f("data", "Data do envio do WhatsApp", "date", String(d.data || "").slice(0, 10))}${f("remetente", "Quem envia", "text", d.remetente)}</div></fieldset>` : `<fieldset><legend>1. Fornecedor e disparo</legend>
       ${novo && semLista.length ? `<label class="campo largo" for="z_cm">Puxar os dados de um fornecedor do Cold mail<select id="z_cm"><option value="">Escolha o fornecedor (opcional)</option>${semLista.map((x) => `<option value="${esc(x.k)}"${fo && fo.k === x.k ? " selected" : ""}>${esc(x.empresa || "Sem nome")}${x.chave ? " · " + esc(x.chave) : ""}</option>`).join("")}</select></label>` : ""}
       <div class="campos">
       ${f("empresa", "Fornecedor", "text", String(d.empresa || "").trim(), ' required autocomplete="off"')}
@@ -1263,7 +1310,7 @@ function telaCzForm(id, chavePre) {
       ${f("data", "Data do disparo do WhatsApp", "date", String(d.data || "").slice(0, 10))}
       ${f("remetente", "Quem envia", "text", d.remetente)}
       ${f("solicitante", "Solicitante", "text", d.solicitante)}
-    </div><p class="note" style="margin:0">A base é contada pelo painel: os leads desta lista (WhatsApp) e a base limpa do Cold mail com o mesmo ID do cliente (e-mail).</p></fieldset>
+    </div><p class="note" style="margin:0">A base é contada pelo painel: os leads desta lista (WhatsApp) e a base limpa do Cold mail com o mesmo ID do cliente (e-mail).</p></fieldset>`}
     <fieldset><legend>2. ${novo ? "Planilha com os leads" : "Acrescentar leads (opcional)"}</legend>
       <p class="note" style="margin:0">${novo ? "A primeira linha da planilha precisa ter os títulos das colunas: Nome, Empresa, Celular, Mensagem… A planilha do WhatsApp que já usamos entra direto." : `A lista tem ${nAtuais} lead(s). Os da planilha entram no fim, e quem já está na lista (mesmo celular) fica de fora.`}</p>
       <label class="arquivo" id="czDrop" for="z_arquivo"><i class="ti ti-file-spreadsheet" aria-hidden="true"></i><span><b>Escolher a planilha</b> ou arrastar o arquivo para cá</span><small>Excel (.xlsx ou .xls) ou CSV</small>
@@ -1282,14 +1329,16 @@ async function salvarCzForm(form) {
   if (!db || !czPodeCriar()) return;
   const msg = $("czFormMsg"); const aviso = (t, e) => { msg.textContent = t; msg.classList.toggle("err", !!e); };
   const v = (k) => ($("z_" + k)?.value ?? "").trim();
-  if (!v("empresa")) { aviso("Informe o fornecedor.", true); $("z_empresa").focus(); return; }
+  const fid = form.dataset.fid || ""; const fd = fid ? state.disparos.find((x) => x.id === fid) : null;
+  if (fid && !fd) { aviso("Este disparo não existe mais.", true); return; }
+  if (!fid && !v("empresa")) { aviso("Informe o fornecedor.", true); $("z_empresa").focus(); return; }
   const id0 = form.dataset.id; const novo = !id0;
   if (state.czUp?.erro) { aviso("A planilha não foi lida. Escolha o arquivo de novo.", true); return; }
   if (state.czUp && czSemContato(state.czUp)) { aviso("Escolha a coluna do celular antes de salvar.", true); return; }
   const { ok } = czMontar();
   if (novo && !ok.length) { aviso(state.czUp ? "A planilha não tem nenhum lead com celular válido." : "Suba a planilha com os leads do WhatsApp.", true); return; }
   const agora = new Date().toISOString();
-  const id = id0 || czNovoId(v("chave"));
+  const id = id0 || czNovoId(fid ? "fid-" + fid : v("chave"));
   const atuais = state.czLeads.filter((l) => l.disparo === id);
   const idsUsados = new Set(state.czLeads.map((l) => l._id));
   let ordem = atuais.reduce((a, l) => Math.max(a, +l.ordem || 0), 0);
@@ -1300,7 +1349,10 @@ async function salvarCzForm(form) {
       origem: "planilha", criado_em: agora, atualizado_em: agora };
   });
   const todos = [...atuais, ...novos];
-  const dados = { empresa: v("empresa"), chave: v("chave"), produto: v("produto"), data: v("data"), remetente: v("remetente"), solicitante: v("solicitante"),
+  const pa = fd ? state.pastas.find((x) => x.id === fd.pasta) : null;
+  const dados = fd ? { fid_disparo: fid, empresa: `Reativação · ${fd.segmento || pa?.nome || fd.nome}`, produto: pa?.nome || "", segmento: fd.segmento || "", data: v("data"), remetente: v("remetente"),
+    leads: todos.length, metricas: czCalc(todos), atualizado_em: agora }
+    : { empresa: v("empresa"), chave: v("chave"), produto: v("produto"), data: v("data"), remetente: v("remetente"), solicitante: v("solicitante"),
     leads: todos.length, metricas: czCalc(todos), atualizado_em: agora };
   const btn = $("czSalvar"); if (btn) btn.disabled = true;
   aviso(novos.length ? `Gravando ${novos.length} lead(s)…` : "Salvando…");
@@ -1313,10 +1365,10 @@ async function salvarCzForm(form) {
       if (i >= ops.length) { if (novo) lote.set(listaRef, { ...dados, origem: "painel", criado_em: agora }); else lote.update(listaRef, dados); }
       await lote.commit();
     } while (i < ops.length);
-    const lst = state.cz.find((x) => x.id === id);
-    if (lst) Object.assign(lst, dados); else state.cz.push({ id, ...dados, origem: "painel", criado_em: agora });
+    const arr = fd ? state.czFid : state.cz; const lst = arr.find((x) => x.id === id);
+    if (lst) Object.assign(lst, dados); else arr.push({ id, ...dados, origem: "painel", criado_em: agora });
     novos.forEach((l) => { if (!state.czLeads.some((x) => x._id === l._id)) state.czLeads.push(l); });
-    ir({ tipo: "czd", id }, true);
+    ir(fd ? { tipo: "disparo", id: fid } : { tipo: "czd", id }, true);
   } catch (e) {
     if (btn) btn.disabled = false;
     aviso(semPermissao(e) ? "Você tem acesso só de leitura a este painel." : "Não foi possível salvar. Tente de novo em alguns segundos.", true);
@@ -1328,8 +1380,9 @@ async function apagarCzLista(id, btn) {
   const refs = [...state.czLeads.filter((l) => l.disparo === id).map((l) => db.collection("coldzap_leads").doc(l._id)), db.collection("coldzap").doc(id)];
   try {
     for (let i = 0; i < refs.length; i += 400) { const lote = db.batch(); refs.slice(i, i + 400).forEach((r) => lote.delete(r)); await lote.commit(); }
-    state.czLeads = state.czLeads.filter((l) => l.disparo !== id); state.cz = state.cz.filter((x) => x.id !== id);
-    ir({ tipo: "coldzap" }, true);
+    const z = czListaPorId(id);
+    state.czLeads = state.czLeads.filter((l) => l.disparo !== id); state.cz = state.cz.filter((x) => x.id !== id); state.czFid = state.czFid.filter((x) => x.id !== id);
+    ir(z?.fid_disparo ? { tipo: "disparo", id: z.fid_disparo } : { tipo: "coldzap" }, true);
   } catch (e) {
     btn.disabled = false; const m = $("czFormMsg");
     if (m) { m.textContent = semPermissao(e) ? "Você tem acesso só de leitura a este painel." : "Não foi possível excluir agora."; m.classList.add("err"); }
@@ -1652,7 +1705,8 @@ const orcDoForm = () => [...document.querySelectorAll("#orcLinhas .orc-linha")].
 /* ---------- Orçamentos: todos juntos numa tela só (só operadores) ----------
    E-mail: os orçamentos registrados nos envios do Cold mail (coleção "orcamentos").
    WhatsApp: os leads do ColdZap marcados com orçamento (o número fica em orc_id ou na observação).
-   Reativação e Institucional guardam só o número de orçamentos, sem o detalhe, por isso não entram na lista. */
+   Reativação: entra só a lista do WhatsApp do disparo (mesma coleção do ColdZap, com fid_disparo).
+   O e-mail da Reativação e o Institucional guardam só o número de orçamentos, sem o detalhe, por isso não entram na lista. */
 const diaDe = (s) => { if (!s) return ""; if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return s; const d = new Date(s); return isNaN(d) ? String(s).slice(0, 10)
   : `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
 const chaveCm = (d) => normChave(d.chave) || "sem-id:" + String(d.empresa || "").trim().toLowerCase();
@@ -1668,7 +1722,7 @@ const idDoLead = (l) => soDig(l.orc_id) || (/^\s*#?\s*\d{4,8}\s*$/.test(l.obs ||
 const idtEmail = (o, envio) => { const d = state.cm.find((x) => x.id === envio);
   return { ref: "orc:" + (o._id || ""), grupo: "cm:" + envio, id: soDig(o.id_orcamento), mail: mailChave(o.email), tel: telChave(o.telefone),
     onde: `${String(d?.empresa || o.fornecedor || "").trim() || "outro envio"}, ${o.canal === "whatsapp" ? "WhatsApp" : "e-mail"}${o.data ? ", " + fmtData(diaDe(o.data)) : ""}` }; };
-const idtLead = (l) => { const z = state.cz.find((x) => x.id === l.disparo); const dt = diaDe(l.orcamento_em || l.respondido_em || "");
+const idtLead = (l) => { const z = czListaPorId(l.disparo); const dt = diaDe(l.orcamento_em || l.respondido_em || "");
   return { ref: "czl:" + l._id, grupo: "cz:" + l.disparo, id: idDoLead(l), mail: mailChave(l.email), tel: telChave(l.celular),
     onde: `${String(z?.empresa || "").trim() || "lista do ColdZap"}, WhatsApp${dt ? ", " + fmtData(dt) : ""}` }; };
 function orcRepetidos(novo, outros) {
@@ -1707,9 +1761,9 @@ function orcTodos() {
     return { id: o._id, canal: o.canal === "whatsapp" ? "whatsapp" : "email", doEnvio: true, data: diaDe(o.data), fornecedor: String(d?.empresa || o.fornecedor || "").trim(), ir: d ? "cmf:" + chaveCm(d) : "",
       origem: d ? `${baseNome(d)}${d.data_disparo ? " · disparo em " + fmtData(d.data_disparo) : ""}` : "", id_orcamento: o.id_orcamento, produto: o.produto,
       comprador: o.comprador, empresa: o.empresa, email: o.email, telefone: o.telefone, regiao: o.regiao, perfil: o.perfil }; });
-  const wa = state.czOk ? state.czLeads.filter((l) => l.orcamento).map((l) => { const z = state.cz.find((x) => x.id === l.disparo);
-    return { id: l._id, canal: "whatsapp", data: diaDe(l.orcamento_em || l.respondido_em || l.enviado_em || z?.data), fornecedor: String(z?.empresa || "").trim(), ir: z ? "czd:" + z.id : "",
-      origem: z?.data ? "lista de " + fmtData(z.data) : "lista do ColdZap", id_orcamento: idDoLead(l), produto: z?.produto || "",
+  const wa = state.czOk ? state.czLeads.filter((l) => l.orcamento).map((l) => { const z = czListaPorId(l.disparo); const reat = !!z?.fid_disparo;
+    return { id: l._id, canal: "whatsapp", reat, data: diaDe(l.orcamento_em || l.respondido_em || l.enviado_em || z?.data), fornecedor: String(z?.empresa || "").trim(), ir: z ? czIr(z) : "",
+      origem: reat ? `disparo da Reativação${z.data ? " · " + fmtData(z.data) : ""}` : z?.data ? "lista de " + fmtData(z.data) : "lista do ColdZap", id_orcamento: idDoLead(l), produto: z?.produto || "",
       comprador: l.nome, empresa: l.empresa, email: l.email, telefone: l.celular, regiao: "", perfil: "" }; }) : [];
   return [...em, ...wa].sort((a, b) => (b.data || "").localeCompare(a.data || "") || a.fornecedor.localeCompare(b.fornecedor));
 }
@@ -1747,7 +1801,8 @@ function telaOrcamentos() {
   if (!state.carregado.inst || !state.carregado.cz || !state.carregado.orc || !state.carregado.czl) return carregando();
   const fl = orcFiltrados(); const { todos, base } = fl;
   const daBase = (v) => (base.length ? `${br(pct(v, base.length))}% dos orçamentos` : "—");
-  const nEm = base.filter((o) => o.canal === "email").length; const nForn = new Set(base.map((o) => o.fornecedor.toLowerCase()).filter(Boolean)).size;
+  const nEm = base.filter((o) => o.canal === "email").length; const nReat = base.filter((o) => o.reat).length;
+  const nForn = new Set(base.filter((o) => !o.reat).map((o) => o.fornecedor.toLowerCase()).filter(Boolean)).size;
   const meses = mesesDe(todos.map((o) => o.data)); const ms = state.orcMes && !meses.includes(state.orcMes) ? [state.orcMes, ...meses] : meses;
   const rotulo = (id, ic, nome, opcoes) => `<label for="${id}" class="note" style="display:flex;gap:8px;align-items:center"><i class="ti ${ic}" aria-hidden="true" style="font-size:17px"></i>${nome} <select id="${id}">${opcoes}</select></label>`;
   const opc = (lista, atual) => lista.map(([k, rot]) => `<option value="${k}"${atual === k ? " selected" : ""}>${rot}</option>`).join("");
@@ -1758,11 +1813,11 @@ function telaOrcamentos() {
     <div class="acoes periodo g-filtros">
       ${rotulo("orcMes", "ti-calendar-month", "Período", opc([["", "Todos os meses"], ...ms.map((m) => [m, nomeMes(m)])], state.orcMes))}
       ${rotulo("orcCanal", "ti-arrows-split", "Canal", opc([["", "Todos os canais"], ["email", "E-mail"], ["whatsapp", "WhatsApp"]], state.orcCanal))}
-      ${ajuda("O mês é o da data do orçamento. No WhatsApp, é o dia em que o orçamento foi marcado na lista (nos mais antigos, o dia da resposta). Reativação e Institucional guardam só o número de orçamentos, por isso não aparecem aqui.")}
+      ${ajuda("O mês é o da data do orçamento. No WhatsApp, é o dia em que o orçamento foi marcado na lista (nos mais antigos, o dia da resposta). A Reativação entra pela lista do WhatsApp do disparo; o e-mail da Reativação e o Institucional guardam só o número de orçamentos, por isso não aparecem aqui.")}
     </div>
     ${state.orcErro ? `<p class="analise-nota"><i class="ti ti-lock" aria-hidden="true"></i><span>Os orçamentos do e-mail não carregaram. Recarregue a página; se continuar, falta liberar a regra do Firestore.</span></p>` : ""}
     ${kpiGrid([
-      ["Orçamentos", base.length, nForn ? `para ${nForn} fornecedor${nForn === 1 ? "" : "es"}` : "—", true, "ti-file-invoice"],
+      ["Orçamentos", base.length, [nForn ? `para ${nForn} fornecedor${nForn === 1 ? "" : "es"}` : "", nReat ? `${nReat} da Reativação` : ""].filter(Boolean).join(" · ") || "—", true, "ti-file-invoice"],
       ["Pelo e-mail", nEm, daBase(nEm), false, "ti-mail"],
       ["Pelo WhatsApp", base.length - nEm, daBase(base.length - nEm), false, "ti-brand-whatsapp"],
     ])}
@@ -2229,7 +2284,7 @@ function render() {
     : r.tipo === "fid-novo" ? telaFidForm(null, r.id) : r.tipo === "fid-editar" ? telaFidForm(r.id)
     : r.tipo === "institucional" ? telaInstitucional() : r.tipo === "inst" ? telaInstForm(r.id) : r.tipo === "inst-novo" ? telaInstForm(null)
     : r.tipo === "coldmail" ? telaColdmail() : r.tipo === "ganchos" ? telaGanchos() : r.tipo === "orcamentos" ? telaOrcamentos() :r.tipo === "cmf" ? telaCmFornecedor(r.id) : r.tipo === "cm" ? telaCmForm(r.id) : r.tipo === "cm-novo" ? telaCmForm(null, r.id)
-    : r.tipo === "coldzap" ? telaColdzap() : r.tipo === "czd" ? telaCzDisparo(r.id) : r.tipo === "cz-nova" ? telaCzForm(null, r.id) : r.tipo === "cz-editar" ? telaCzForm(r.id)
+    : r.tipo === "coldzap" ? telaColdzap() : r.tipo === "czd" ? telaCzDisparo(r.id) : r.tipo === "cz-nova" ? telaCzForm(null, r.id) : r.tipo === "cz-editar" ? telaCzForm(r.id) : r.tipo === "fidzap" ? telaCzForm(czDoFid(r.id)?.id || null, null, r.id)
     : r.tipo === "estrategia" ? telaEstrategia() : r.tipo === "visao" ? telaVisao(r.id)
     : r.tipo === "inicio" ? telaInicio() : telaGeral();
 }
@@ -2313,6 +2368,8 @@ const GUIA_PAINEL = [
       "O detalhe do orçamento só aparece para quem opera, porque tem os contatos do comprador."] },
     { ic: "ti-refresh", titulo: "Reativação e Institucional", serve: "Disparos para quem já cotou (por produto ou por segmento) e disparos por segmento.", ir: "inicio", rotIr: "Abrir a Reativação", passos: [
       "Reativação: abra a visão (<b>Por produto</b> ou <b>Por segmento</b>), a pasta e o disparo; marque envios e respostas lead a lead.",
+      "Nos disparos lançados no painel, <b>Subir a lista do WhatsApp</b> monta a lista lead a lead, igual à do ColdZap. Os números do WhatsApp do disparo passam a vir dela.",
+      "Na ficha do disparo, <b>Base de disparo · Abrir a base</b> mostra a base usada: o link colado no formulário ou, quando a base foi montada no painel, o Excel com os critérios e o destino de cada lead.",
       "Institucional: <b>Novo disparo institucional</b> com o segmento, a base e os números do BillionMail.",
       "Nos dois, preencha o gancho e a carta: eles também entram no estudo dos Ganchos."] },
   ]],
@@ -2386,16 +2443,16 @@ function pendencias() {
     p.push({ ic: "ti-hourglass", t: `${pa ? pa.nome + " · " : ""}${d.nome}: aguardando envio`, s: `${metricasDisparo(d).geral.total} leads preparados em ${fmtData(d.data)}`, ir: `disparo:${d.id}` }); });
   state.disparos.filter((d) => (d.manual ? !!dataEnvio(d) && !!num(d.base_limpa_email) : d.enviado_em) && !(d.bm && +d.bm.enviados)).forEach((d) =>
     p.push({ ic: "ti-mail", t: `${d.nome}: lançar os números do BillionMail`, s: "Enviados, entregues, abertos, cliques e bounce", ir: `disparo:${d.id}` }));
-  state.cz.forEach((d) => { const m = czMetricas(d);
+  [...state.cz, ...state.czFid].forEach((d) => { const m = czMetricas(d);
     const sz = czSituacao(d, m);
-    if (sz.k === "atrasado") p.push({ ic: "ti-brand-whatsapp", alerta: true, t: `${d.empresa}: WhatsApp atrasado, ${m.pendentes} lead(s) sem envio`, s: `Disparo marcado para ${fmtData(d.data)}`, ir: `czd:${d.id}` });
-    if (sz.k === "hoje") p.push({ ic: "ti-brand-whatsapp", t: `${d.empresa}: disparo de WhatsApp hoje, ${m.pendentes} lead(s) sem envio`, s: "Marque o envio conforme mandar", ir: `czd:${d.id}` });
-    if (m.orcamentos > m.respostas) p.push({ ic: "ti-alert-triangle", alerta: true, t: `${d.empresa}: ${m.orcamentos} orçamento(s) com ${m.respostas} resposta(s) marcada(s)`, s: "Marque a resposta dos leads que viraram orçamento", ir: `czd:${d.id}` });
+    if (sz.k === "atrasado") p.push({ ic: "ti-brand-whatsapp", alerta: true, t: `${d.empresa}: WhatsApp atrasado, ${m.pendentes} lead(s) sem envio`, s: `Disparo marcado para ${fmtData(d.data)}`, ir: czIr(d) });
+    if (sz.k === "hoje") p.push({ ic: "ti-brand-whatsapp", t: `${d.empresa}: disparo de WhatsApp hoje, ${m.pendentes} lead(s) sem envio`, s: "Marque o envio conforme mandar", ir: czIr(d) });
+    if (m.orcamentos > m.respostas) p.push({ ic: "ti-alert-triangle", alerta: true, t: `${d.empresa}: ${m.orcamentos} orçamento(s) com ${m.respostas} resposta(s) marcada(s)`, s: "Marque a resposta dos leads que viraram orçamento", ir: czIr(d) });
   });
   if (state.czOk) {
     const semEnvio = {}; state.czLeads.forEach((l) => { if (l.status && l.status !== "aguardando" && l.envio !== "enviado") semEnvio[l.disparo] = (semEnvio[l.disparo] || 0) + 1; });
-    Object.entries(semEnvio).forEach(([id, n]) => { const d = state.cz.find((x) => x.id === id);
-      if (d) p.push({ ic: "ti-alert-triangle", alerta: true, t: `${d.empresa}: ${n} resposta(s) em lead sem envio marcado`, s: "Marque o envio para a resposta contar no resultado", ir: `czd:${id}` }); });
+    Object.entries(semEnvio).forEach(([id, n]) => { const d = czListaPorId(id);
+      if (d) p.push({ ic: "ti-alert-triangle", alerta: true, t: `${d.empresa}: ${n} resposta(s) em lead sem envio marcado`, s: "Marque o envio para a resposta contar no resultado", ir: czIr(d) }); });
   }
   state.cm.filter((d) => cmSituacao(d).k === "sem_metricas").forEach((d) => p.push({ ic: "ti-mail-forward", t: `${String(d.empresa || "").trim()} (${baseNome(d).toLowerCase()}): lançar os números do BillionMail`, s: `Cold mail enviado em ${fmtData(d.data_disparo)}`, ir: `cmf:${normChave(d.chave) || "sem-id:" + String(d.empresa || "").trim().toLowerCase()}` }));
   const hj = hojeLocal();
@@ -2627,8 +2684,8 @@ function renderLeadsSomente() {
   manterFoco(() => { det.outerHTML = blocoLeads(d); });
 }
 function renderCzLeads() {
-  const r = state.rota; if (r.tipo !== "czd") return;
-  const d = state.cz.find((x) => x.id === r.id); const box = $("czLeads"); if (!d || !box) return render();
+  const lid = czRotaId(); if (!lid) return;
+  const d = czListaPorId(lid); const box = $("czLeads"); if (!d || !box) return render();
   manterFoco(() => { box.outerHTML = blocoCzLeads(d); });
 }
 /* Dados novos chegando: não apaga o que alguém está digitando. */
@@ -2638,7 +2695,7 @@ function atualizar() {
   if ((r.tipo === "inst" || r.tipo === "inst-novo") && $("instForm")) return;
   if ((r.tipo === "cm" || r.tipo === "cm-novo") && $("cmForm")) { orcBlocoVivo(); return cmCanaisVivo(null); }
   if ((r.tipo === "fid-novo" || r.tipo === "fid-editar") && $("fidForm")) return;
-  if ((r.tipo === "cz-nova" || r.tipo === "cz-editar") && $("czForm")) return;
+  if ((r.tipo === "cz-nova" || r.tipo === "cz-editar" || r.tipo === "fidzap") && $("czForm")) return;
   if (a.startsWith("obs-") || a.startsWith("czobs-") || a.startsWith("czorc-")) return;
   if (a === "busca") return renderLeadsSomente();
   if (a === "czbusca") return renderCzLeads();
@@ -2688,12 +2745,15 @@ async function baixar(id, btn) {
       w2["!cols"] = [10, 20, 30, 34, 18, 24, 14, 12, 16, 36, 70].map((wch) => ({ wch }));
       XLSX.utils.book_append_sheet(wb, w2, "Base completa");
     }
-    const ls = state.leads.filter((l) => l.disparo === id);
-    const w3 = XLSX.utils.aoa_to_sheet([["Empresa", "Nome", "E-mail", "Canal", "Dia (WhatsApp)", "Enviado", "Resposta", "Orçamento gerado", "Observação"],
-      ...ls.map((l) => [l.empresa, l.nome, l.email, l.canal === "whatsapp" ? "WhatsApp" : "E-mail", l.dia || "", (l.canal === "email" ? !!d.enviado_em : !!l.enviado) ? "Sim" : "Não",
-        STATUS[l.status || "aguardando"], l.pedido_cadastrado ? "Sim" : "Não", l.obs || ""])]);
-    w3["!cols"] = [30, 18, 34, 10, 14, 10, 16, 16, 40].map((wch) => ({ wch }));
-    XLSX.utils.book_append_sheet(wb, w3, "Respostas");
+    /* Disparo lançado pelo formulário não tem lista de leads: a aba de respostas sairia vazia. */
+    if (!d.manual) {
+      const ls = state.leads.filter((l) => l.disparo === id);
+      const w3 = XLSX.utils.aoa_to_sheet([["Empresa", "Nome", "E-mail", "Canal", "Dia (WhatsApp)", "Enviado", "Resposta", "Orçamento gerado", "Observação"],
+        ...ls.map((l) => [l.empresa, l.nome, l.email, l.canal === "whatsapp" ? "WhatsApp" : "E-mail", l.dia || "", (l.canal === "email" ? !!d.enviado_em : !!l.enviado) ? "Sim" : "Não",
+          STATUS[l.status || "aguardando"], l.pedido_cadastrado ? "Sim" : "Não", l.obs || ""])]);
+      w3["!cols"] = [30, 18, 34, 10, 14, 10, 16, 16, 40].map((wch) => ({ wch }));
+      XLSX.utils.book_append_sheet(wb, w3, "Respostas");
+    }
     const buf = XLSX.write(wb, { bookType: "xlsx", type: "array" });
     const pasta = state.pastas.find((p) => p.id === d.pasta)?.nome || "Disparo";
     await state.downloads.save({ filename: `${pasta} - ${d.nome} - base.xlsx`, data: new Blob([buf]) });
@@ -3101,7 +3161,7 @@ document.addEventListener("change", (ev) => {
   if (el.id === "fStatus") { state.status = el.value; return renderLeadsSomente(); }
   if (el.id === "fEnvio") { state.envio = el.value; return renderCzLeads(); }
   if (el.id === "fCzStatus") { state.status = el.value; return renderCzLeads(); }
-  if (el.id === "czSelTodos" || el.id === "czSelTh") { czFiltrados(state.rota.id).forEach((l) => (el.checked ? state.czSel.add(l._id) : state.czSel.delete(l._id))); return atualizarSel(); }
+  if (el.id === "czSelTodos" || el.id === "czSelTh") { czFiltrados(czRotaId()).forEach((l) => (el.checked ? state.czSel.add(l._id) : state.czSel.delete(l._id))); return atualizarSel(); }
   if (el.dataset.czsel) { if (el.checked) state.czSel.add(el.dataset.czsel); else state.czSel.delete(el.dataset.czsel); return atualizarSel(); }
   if (el.id === "fidSelTodos" || el.id === "fidSelTh") { fidWhats(fidFiltrados(state.rota.id)).forEach((x) => (el.checked ? state.fidSel.add(x) : state.fidSel.delete(x))); return atualizarFidSel(); }
   if (el.dataset.fidsel) { if (el.checked) state.fidSel.add(el.dataset.fidsel); else state.fidSel.delete(el.dataset.fidsel); return atualizarFidSel(); }
@@ -3203,7 +3263,7 @@ function telaConfirmarEmail(msg) {
 function limparDados() {
   assinaturas.forEach((parar) => { try { parar(); } catch (e) {} }); assinaturas = [];
   iniciado = false;
-  Object.assign(state, { pastas: [], estrategia: null, disparos: [], leads: [], bases: {}, inst: [], cm: [], cz: [], czLeads: [], carregado: {}, czSel: new Set(), fidSel: new Set(), leadsOk: false, czOk: false, orcs: [], orcOk: false, orcErro: false, podeEditar: false });
+  Object.assign(state, { pastas: [], estrategia: null, disparos: [], leads: [], bases: {}, inst: [], cm: [], cz: [], czFid: [], czLeads: [], carregado: {}, czSel: new Set(), fidSel: new Set(), leadsOk: false, czOk: false, orcs: [], orcOk: false, orcErro: false, podeEditar: false });
 }
 (function () {
   const cfg = window.FIREBASE_CONFIG || {};
@@ -3308,7 +3368,8 @@ function limparDados() {
     ouvir("disparos", (s) => { state.disparos = s.docs.map((d) => ({ id: d.id, ...d.data() })); chegou("disparos"); }, () => chegou("disparos"));
     ouvir("leads", (s) => { state.leads = s.docs.map((d) => ({ _id: d.id, ...d.data() })); state.leadsOk = state.leads.length > 0; chegou("leads"); }, () => { state.leadsOk = false; chegou("leads"); });
     ouvir("institucional", (s) => { const docs = s.docs.map((d) => ({ id: d.id, ...d.data() })); state.inst = docs.filter((d) => d.frente !== "coldmail"); state.cm = docs.filter((d) => d.frente === "coldmail"); chegou("inst"); }, () => chegou("inst"));
-    ouvir("coldzap", (s) => { state.cz = s.docs.map((d) => ({ id: d.id, ...d.data() })); chegou("cz"); }, () => chegou("cz"));
+    /* Listas com fid_disparo são o WhatsApp de um disparo da Reativação: ficam fora da frente ColdZap. */
+    ouvir("coldzap", (s) => { const ts = s.docs.map((d) => ({ id: d.id, ...d.data() })); state.cz = ts.filter((d) => !d.fid_disparo); state.czFid = ts.filter((d) => d.fid_disparo); chegou("cz"); }, () => chegou("cz"));
     ouvir("orcamentos", (s) => { state.orcs = s.docs.map((d) => ({ _id: d.id, ...d.data() })); state.orcOk = true; state.orcErro = false; chegou("orc"); }, () => { state.orcOk = false; state.orcErro = true; chegou("orc"); });
     ouvir("coldzap_leads", (s) => { state.czLeads = s.docs.map((d) => ({ _id: d.id, ...d.data() })); state.czOk = true; chegou("czl"); }, () => { state.czOk = false; chegou("czl"); });
   });
