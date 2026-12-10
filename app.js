@@ -406,7 +406,7 @@ function telaVisao(k) {
   const matrizes = pastas.map((p) => (k === "produto" ? matrizProduto(p) : matrizNecessidade(p))).filter(Boolean);
   const novoBtn = state.podeEditar ? `<button type="button" class="btn" data-ir="fid-novo:${k}"><i class="ti ti-plus" aria-hidden="true"></i>Novo disparo</button>` : "";
   return `<div class="pilha">
-    ${novoBtn ? `<div class="acoes">${novoBtn}${ds.length ? `<button type="button" class="btn secundario" data-rolar="h-vd"><i class="ti ti-list" aria-hidden="true"></i>Ver os disparos (${ds.length})</button>` : ""}<span class="note">Registre aqui cada disparo, com a data, a base e os números.</span></div>` : ""}
+    ${novoBtn ? `<div class="acoes">${novoBtn}<button type="button" class="btn secundario" data-claude="reat:${k}"><i class="ti ti-sparkles" aria-hidden="true"></i>Pedir à IA o disparo</button>${ds.length ? `<button type="button" class="btn secundario" data-rolar="h-vd"><i class="ti ti-list" aria-hidden="true"></i>Ver os disparos (${ds.length})</button>` : ""}<span class="note">Registre aqui cada disparo, com a data, a base e os números. Para montar um novo, o Pedir à IA junta a estratégia, os disparos anteriores e as regras do time.</span></div>` : ""}
     ${todosV.length ? periodoSel("fidMes", mes, mesesV, "Mostra só os disparos do mês escolhido (mês do envio, ou a data planejada de quem ainda não enviou): tamanho da base, envios, respostas, orçamentos e a lista de disparos.") : ""}
     ${secao("h-vr", "ti-chart-bar", "Resultado", `${mes ? nomeMes(mes) + " · " : ""}${ds.length} disparo(s) ${v.nome.toLowerCase()}`, kpis(m, baseFid(ds, mes, m, todosV)))}
     ${secao("h-vd", "ti-send", "Disparos", ds.length ? `${ds.length} disparo(s) · abra um para ver ou atualizar os números` : "", ds.length ? `<div class="grid-cards">${ds.map(cardDisparo).join("")}</div>` : vazio("ti-send-off", `Nenhum disparo ${v.nome.toLowerCase()} ainda.`, state.podeEditar ? "Use “Novo disparo” para registrar o primeiro." : "O primeiro disparo aparece aqui quando for registrado."), novoBtn)}
@@ -2140,6 +2140,93 @@ function pedidoGanchos() {
     "4. Quais ganchos usar em cada frente (Cold mail, Reativação por produto, por segmento e Institucional), quais testar a seguir e um plano de teste A/B para confirmar.",
   ].join("\n");
 }
+/* Reativação: o pedido do disparo novo leva a estratégia do produto ou do segmento, os disparos anteriores
+   e as regras que o time já acertou. A base e os arquivos saem do guia de Reativação da skill de cold mail. */
+const IA_CONTEXTO_REAT = "Contexto: o Soluções Industriais é um marketplace B2B. A Reativação manda e-mail (pelo BillionMail) e WhatsApp para empresas que já cotaram na plataforma, mostrando outras opções do que cotaram (por produto) ou o que o segmento delas costuma comprar (por segmento). Não há um fornecedor específico: quem responde é encaminhado aos fornecedores certos.";
+const IA_REGRAS_REAT = (k) => [
+  "- Três opções de carta com estruturas diferentes (não a mesma carta com frases trocadas). Recomende uma, com nota de 1 a 10.",
+  "- Carta em blocos curtos, uma ideia por parágrafo. Saudação \"Olá, {{ .Subscriber.name }}. Tudo bem?\" e o remetente da área de Novos Negócios do Soluções Industriais.",
+  "- Diga que o lead já cotou com a gente, com {{ .Subscriber.produto_cotado }} (o último produto que ele cotou).",
+  "- A pergunta é de estado (\"como está…?\", \"ainda é a melhor opção?\"), não de necessidade (\"têm alguma demanda?\"). No estudo dos ganchos, ela teve três vezes mais resposta.",
+  "- Apresente a plataforma assim: plataforma B2B em que vocês descrevem o que precisam e recebem propostas de vários fornecedores, tudo em um só lugar. Nunca cite número de produtos ou de fornecedores.",
+  k === "produto"
+    ? "- Por produto: liste as outras opções do mesmo produto em 3 tópicos, e o tipo que o lead cotou sai da lista. No BillionMail, cada tópico é um atributo (op1, op2 e op3), preenchido conforme o tipo cotado."
+    : "- Por segmento: liste por categorias, não por produtos soltos (produtos soltos fazem a plataforma parecer limitada). Abra a lista com \"a plataforma reúne fornecedores para toda a operação, por exemplo:\" e use tópicos como \"Conservação: câmaras frias, refrigeração e cortinas de PVC\". Pode haver uma categoria para o que a base mais cota fora da estratégia.",
+  "- Fechamento leve, sem pedir dados: \"Se fizer sentido avaliar […], basta responder a este e-mail, que eu encaminho aos fornecedores certos, sem compromisso.\" Depois, \"Se preferirem, também podem falar com a gente pelo WhatsApp.\", com o link na palavra WhatsApp.",
+  "- Assunto curto e abrangente, sem urgência e sem \"pergunta rápida\" (já caiu no spam).",
+  "- Base: cotações dos últimos 12 meses. Ficam fora quem pediu para sair, quem quer vender para nós, pessoa física, fora do segmento, e-mail inválido ou domínio sem e-mail, e quem recebeu outro disparo nos últimos 30 dias.",
+  "- WhatsApp só para a classe A (conta recorrente), uns 10 leads com celular; a classe A sem celular recebe e-mail personalizado. O resto vai pelo BillionMail.",
+  "- Antes de disparar: teste no Mail-Tester, com nota 9 ou mais.",
+];
+function alvosReativacao(k) {
+  const ps = [...state.pastas].sort((a, b) => (a.ordem ?? 99) - (b.ordem ?? 99));
+  if (k === "produto") return ps.filter((p) => p.estrategia?.length).map((p) => ({ p, rot: p.nome }));
+  const multi = ps.filter((p) => p.necessidade?.length).length > 1;
+  const alvos = ps.flatMap((p) => (p.necessidade || []).map((g) => ({ p, g, seg: g.geral ? "Qualquer segmento" : g.segmento,
+    rot: `${g.geral ? `Qualquer segmento (quem cotou ${p.nome.toLowerCase()})` : g.segmento}${multi ? " · " + p.nome : ""}` })));
+  return [...alvos.filter((a) => !a.g.geral).sort((a, b) => a.rot.localeCompare(b.rot)), ...alvos.filter((a) => a.g.geral)];
+}
+function linhaDisparoReat(d) {
+  const m = metricasDisparo(d).geral; const p = pastaDe(d);
+  const seg = d.segmento && !String(d.nome || "").includes(d.segmento) ? d.segmento + " · " : "";
+  const partes = [d.data ? fmtData(d.data) : "sem data", `${p ? p.nome + " · " : ""}${seg}${d.nome || ""}`];
+  if (periodoBase(d)) partes.push(`base: cotações de ${periodoBase(d)}`);
+  if (d.carta) partes.push(`carta: "${String(d.carta).trim()}"`);
+  if (d.gancho) partes.push(`gancho: ${d.gancho}`);
+  if (d.remetente) partes.push(`remetente: ${d.remetente}`);
+  const e = num(d.base_limpa_email); const w = num(d.retorno?.whatsapp?.total);
+  if (e != null || w) partes.push(`${e ?? 0} por e-mail · ${w || 0} por WhatsApp`);
+  partes.push(dataEnvio(d) ? `${m.enviados} enviados · ${m.respostas} resposta(s) · ${m.pedidos} orçamento(s)` : "programado, ainda não saiu");
+  return "- " + partes.join(" · ");
+}
+function pedidoReativacao(k, a) {
+  if (!a) return "Ainda não há estratégia cadastrada (o que oferecer) para esta visão. Cadastre a estratégia do produto ou do segmento antes de pedir o disparo.";
+  const v = VISOES[k]; const nomeAlvo = k === "produto" ? a.p.nome : a.seg;
+  const porData = (x, y) => (x.data || "").localeCompare(y.data || "");
+  const doAlvo = state.disparos.filter((d) => visaoDe(d) === k && (k === "produto" ? d.pasta === a.p.id : String(d.segmento || "") === a.seg)).sort(porData);
+  const ult = doAlvo[doAlvo.length - 1];
+  const lim = (() => { const d = new Date(); d.setDate(d.getDate() - 30); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; })();
+  const recentes = state.disparos.filter((d) => (d.data || "") >= lim && !doAlvo.includes(d)).sort(porData);
+  const cms = [...new Map(state.cm.filter((d) => (d.data_disparo || "") >= lim && d.data_disparo <= hojeLocal())
+    .sort((x, y) => (x.data_disparo || "").localeCompare(y.data_disparo || ""))
+    .map((d) => [String(d.empresa || "").trim().toLowerCase(), `${String(d.empresa || "").trim()} (${fmtData(d.data_disparo)})`])).values()];
+  const rems = [...new Set([...state.disparos].sort((x, y) => porData(y, x)).map((d) => d.remetente).filter(Boolean))].slice(0, 3);
+  const igual = (x, y) => String(x || "").trim().toLowerCase() === String(y || "").trim().toLowerCase();
+  const oferta = k === "produto"
+    ? [`Se o lead cotou ${a.p.nome.toLowerCase()}, oferecer:`, ...a.p.estrategia.map((e) => `- ${e.linha}: ${maiuscula(e.oferta)}${e.dado ? ` (${e.dado})` : ""}`), ...(a.p.estrategia_nota ? [`Nota da análise: ${a.p.estrategia_nota}`] : [])]
+    : [...(a.g.itens || []).map((e) => `- ${e.linha}${e.oferta && !igual(e.oferta, e.linha) ? ": " + e.oferta : ""}${e.dado ? ` (${e.dado})` : ""}`),
+      ...(a.g.nota ? [`Nota da análise: ${a.g.nota}`] : []), ...(a.g.evitar ? [`Não oferecer: ${a.g.evitar}`] : []),
+      "O número com \"x\" diz quantas vezes o segmento cota o item acima da média da plataforma; \"leads\" é quantos já cotaram."];
+  return [
+    naIA(`Monte um disparo de Reativação ${v.nome.toLowerCase()} · ${nomeAlvo}, com o guia de Reativação da skill de cold mail do time (references/reativacao.md).`,
+      `Escreva as cartas de um disparo de Reativação ${v.nome.toLowerCase()} · ${nomeAlvo}, seguindo as regras do time que estão neste pedido.`), "",
+    ...naIA([], [IA_CONTEXTO_REAT, ""]),
+    "DISPARO",
+    `Visão: ${v.nome}. Base: ${v.base} Oferta: ${v.oferta}`,
+    `${k === "produto" ? "Produto" : "Segmento"}: ${nomeAlvo}${k === "necessidade" && a.g.geral ? ` (quem cotou ${a.p.nome.toLowerCase()})` : ""}`,
+    `Disparo: ${doAlvo.length + 1}º ${k === "produto" ? "deste produto" : "deste segmento"}`,
+    "Período da base: [cotações de … até …; o padrão é os últimos 12 meses]",
+    `Remetente: [confirmar${rems.length ? "; os últimos disparos saíram de " + rems.join(", ") : ""}]`,
+    "Data do envio: [preencher]",
+    "Quem envia o WhatsApp: [preencher]", "",
+    "O QUE OFERECER (Estratégia do painel)", ...oferta, "",
+    `DISPAROS ANTERIORES ${k === "produto" ? "DESTE PRODUTO" : "DESTE SEGMENTO"}`,
+    ...(doAlvo.length ? doAlvo.map(linhaDisparoReat) : ["Primeiro disparo."]),
+    ...(ult?.carta_texto ? ["", "CARTA DO ÚLTIMO DISPARO (para variar a estrutura e não repetir frases)", String(ult.carta_texto).trim()] : []), "",
+    "OUTROS DISPAROS DOS ÚLTIMOS 30 DIAS (tire da base quem já recebeu)",
+    ...(recentes.length ? recentes.map(linhaDisparoReat) : ["- Nenhum outro disparo de Reativação."]),
+    ...(cms.length ? [`- Cold mail: ${cms.join(" · ")}`] : []),
+    naIA("As bases da Reativação ficam no painel (Abrir a base, em cada disparo); as do cold mail, na pasta de cada fornecedor. Peça esses arquivos antes de classificar a base.",
+      "As bases desses disparos ficam no painel (Abrir a base) e nas pastas de cada fornecedor."), "",
+    "REGRAS DO TIME PARA A REATIVAÇÃO", ...IA_REGRAS_REAT(k), "",
+    "O QUE EU PRECISO",
+    ...naIA(["1. A base do Metabase limpa e classificada (A, B, C e Fora), com um resumo curto de quantos ficaram e por quê.",
+      "2. As três opções de carta e, com a escolhida, o HTML para o BillionMail e 2 ou 3 assuntos.",
+      "3. Os arquivos: BillionMail, WhatsApp (classe A), base completa e removidos.",
+      "4. A ficha para lançar no painel: Novo disparo (com o período da base) e Subir a lista do WhatsApp."],
+    ["1. As três opções de carta, recomendando uma com nota.", "2. 2 ou 3 sugestões de assunto para a escolhida.", "3. A mensagem de WhatsApp para os leads da classe A, curta e em blocos."]),
+  ].join("\n");
+}
 let pedidoAtual = null;
 function abrirClaude(ref) {
   let titulo = "Pedir à IA"; let tipos = []; let inicial = null;
@@ -2160,6 +2247,10 @@ function abrirClaude(ref) {
     const mes = state.czMes; const lista = state.cz.filter((d) => !mes || (d.data || "").startsWith(mes)).sort((a, b) => String(a.data || "").localeCompare(String(b.data || "")));
     titulo = "Pedir à IA · resultados do ColdZap";
     tipos = [{ k: "czanalise", rot: mes ? `Análise de ${nomeMes(mes)}` : "Análise de todas as listas", ic: "ti-chart-dots", gerar: () => pedidoCzAnalise(lista, `os resultados das listas do ColdZap${mes ? " de " + nomeMes(mes).toLowerCase() : ""}`) }];
+  } else if (ref.startsWith("reat:")) {
+    const k = ref.slice(5) === "necessidade" ? "necessidade" : "produto"; const alvos = alvosReativacao(k);
+    titulo = `Pedir à IA · Reativação ${VISOES[k].nome.toLowerCase()}`;
+    tipos = [{ k: "reat", rot: "Disparo novo", ic: "ti-send", rotSel: k === "produto" ? "Produto" : "Segmento", opcoes: alvos.map((a) => esc(a.rot)), gerar: (i = 0) => pedidoReativacao(k, alvos[i] || alvos[0]) }];
   } else if (ref === "ganchos") {
     titulo = "Pedir à IA · estudo dos ganchos";
     tipos = [{ k: "ganchos", rot: "Estudo dos ganchos", ic: "ti-fish-hook", gerar: pedidoGanchos }];
@@ -2448,6 +2539,7 @@ const GUIA_PAINEL = [
       "Em <b>Painel › Orçamentos</b>, todos aparecem juntos, do e-mail e do WhatsApp, com filtro por mês e canal e busca por fornecedor ou comprador.",
       "O detalhe do orçamento só aparece para quem opera, porque tem os contatos do comprador."] },
     { ic: "ti-refresh", titulo: "Reativação e Institucional", serve: "Disparos para quem já cotou (por produto ou por segmento) e disparos por segmento.", ir: "inicio", rotIr: "Abrir a Reativação", passos: [
+      "Para montar um disparo novo: na visão (<b>Por produto</b> ou <b>Por segmento</b>), clique em <b>Pedir à IA o disparo</b>, escolha o produto ou o segmento e cole o pedido no Claude. O pedido leva a estratégia, os disparos anteriores e as regras do time.",
       "Reativação: abra a visão (<b>Por produto</b> ou <b>Por segmento</b>) e o disparo. Na lista do WhatsApp, <b>Abrir conversa</b> abre o WhatsApp com a mensagem pronta; marque o envio e a resposta lead a lead. Os leads do e-mail estão na base, no botão de baixar.",
       "Nos disparos lançados no painel, <b>Subir a lista do WhatsApp</b> monta a lista lead a lead, igual à do ColdZap. Os números do WhatsApp do disparo passam a vir dela.",
       "Na ficha do disparo, <b>Base de disparo · Abrir a base</b> mostra a base usada: o link colado no formulário ou, quando a base foi montada no painel, o Excel com os critérios e o destino de cada lead.",
