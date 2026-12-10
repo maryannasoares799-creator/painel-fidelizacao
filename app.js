@@ -359,6 +359,7 @@ function cardDisparo(d) {
   return `<button type="button" class="card fid" data-ir="disparo:${esc(d.id)}">
     <div class="top"><div><div class="nome">${p ? esc(p.nome) + " · " : ""}${esc(d.nome)}</div><div class="sub">${d.segmento ? esc(d.segmento) + " · " : ""}${fmtData(d.enviado_em || d.data)} · ${m.total} leads</div></div></div>
     <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center">${situacao(d)}${chipVisao(d)}</div>
+    ${periodoBase(d) ? `<div class="sub"><i class="ti ti-calendar-stats" aria-hidden="true"></i> Base: cotações de ${periodoBase(d)}</div>` : ""}
     ${d.carta ? `<div class="sub">${esc(d.carta)}</div>` : ""}
     ${progresso([["Enviados", m.enviados, "seg-ok"], ["Aguardando envio", Math.max(0, m.total - m.enviados), "seg-neutro"]], m.total)}
     <div class="stats"><div class="stat"><b>${m.enviados}/${m.total}</b><span>enviados</span></div><div class="stat"><b>${br(pct(m.respostas, m.enviados))}%</b><span>resposta</span></div><div class="stat"><b>${m.pedidos}</b><span>orçamentos</span></div></div>
@@ -470,6 +471,7 @@ function telaFidManual(d, p) {
       <div><dt>Visão</dt><dd>${chipVisao(d)}</dd></div>
       ${d.segmento ? `<div><dt>Segmento</dt><dd>${esc(d.segmento)}</dd></div>` : ""}
       <div><dt>Data do disparo</dt><dd>${d.data ? fmtData(d.data) : "Sem data"}</dd></div>
+      <div><dt>Período da base</dt><dd>${periodoBase(d) ? `Cotações de ${periodoBase(d)}` : `<span class="note">Não informado${state.podeEditar ? " · lance em Editar disparo" : ""}</span>`}</dd></div>
       ${d.remetente ? `<div><dt>Remetente</dt><dd>${esc(d.remetente)}</dd></div>` : ""}
       ${baseDisparo(d)}
       <div><dt>Canais</dt><dd>${num(d.base_limpa_email) ?? 0} por e-mail · ${mm.whatsapp.total} por WhatsApp</dd></div>
@@ -533,6 +535,24 @@ function blocoFidZap(d) {
       `<div class="pilha" style="gap:14px">${acoes ? `<div class="acoes">${acoes}</div>` : ""}${painel("h-fzp", "ti-progress-check", "Andamento dos envios", `${m.enviados + m.nao_existe} de ${m.total} tratados`, `<div class="cz">${czProgresso(m)}</div>`)}</div>`)}
     <section>${blocoCzLeads(z)}</section>`;
 }
+/* Período da base: as datas das cotações que entraram na base do disparo (periodo_inicio e periodo_fim). */
+const periodoBase = (d) => (d && (d.periodo_inicio || d.periodo_fim) ? `${d.periodo_inicio ? fmtData(d.periodo_inicio) : "?"} a ${d.periodo_fim ? fmtData(d.periodo_fim) : "?"}` : "");
+/* Bases já usadas no mesmo produto ou segmento, para não mandar de novo para os mesmos leads. Avisa quando o período se cruza. */
+function basesUsadas(id, visao, pasta, seg, ini, fim) {
+  const s = String(seg || "").trim().toLowerCase(); const onde = visao === "produto" ? "neste produto" : "neste segmento";
+  if (visao === "produto" ? !pasta : !s) return "";
+  const ds = state.disparos.filter((x) => x.id !== id && visaoDe(x) === visao && (visao === "produto" ? x.pasta === pasta : String(x.segmento || "").trim().toLowerCase() === s))
+    .sort((a, b) => String(a.enviado_em || a.data || "").localeCompare(String(b.enviado_em || b.data || "")));
+  if (!ds.length) return `<i class="ti ti-database" aria-hidden="true"></i> Nenhuma base usada ainda ${onde}.`;
+  const cruza = ini && fim ? ds.filter((x) => x.periodo_inicio && x.periodo_fim && x.periodo_inicio <= fim && ini <= x.periodo_fim) : [];
+  return `<i class="ti ti-database" aria-hidden="true"></i> <b>Bases já usadas ${onde}:</b> ${ds.map((x) => `${esc(x.nome)}${x.enviado_em || x.data ? " (" + fmtData(x.enviado_em || x.data) + ")" : ""}, ${periodoBase(x) ? "cotações de " + periodoBase(x) : "período não informado"}`).join(" · ")}${cruza.length ? `<br><b style="color:var(--bad)">O período se cruza com ${cruza.map((x) => esc(x.nome)).join(", ")}.</b> Tire da base quem já recebeu, para não mandar de novo para os mesmos leads.` : ""}`;
+}
+function fidBasesVivo() {
+  const el = $("fidBasesUsadas"); const fm = $("fidForm"); if (!el || !fm) return;
+  const g = (k) => ($("f_" + k)?.value || "").trim();
+  const t = basesUsadas(fm.dataset.id || "", g("visao") === "necessidade" ? "necessidade" : "produto", g("pasta"), g("segmento"), g("periodo_inicio"), g("periodo_fim"));
+  el.innerHTML = t; el.hidden = !t;
+}
 /* Novo disparo / editar: tudo o que o disparo lançado no painel guarda. */
 function telaFidForm(id, visaoPre) {
   const novo = !id;
@@ -557,6 +577,9 @@ function telaFidForm(id, visaoPre) {
       ${f("nome", "Nome do disparo", "text", d.nome, ' required autocomplete="off"')}
       ${f("data", "Data do disparo", "date", d.data)}
       ${f("remetente", "Remetente", "text", d.remetente)}
+      ${f("periodo_inicio", "Base: cotações de", "date", d.periodo_inicio)}
+      ${f("periodo_fim", "Base: cotações até", "date", d.periodo_fim)}
+      ${(() => { const t = basesUsadas(id || "", vs, d.pasta, d.segmento, d.periodo_inicio, d.periodo_fim); return `<p class="note largo" id="fidBasesUsadas" style="margin:0;grid-column:1 / -1"${t ? "" : " hidden"}>${t}</p>`; })()}
       ${f("tamanho_base", "Tamanho da base", "number", d.tamanho_base, nI)}
       ${f("base_limpa_email", "Base limpa (e-mails)", "number", d.base_limpa_email, nI)}
       ${f("base_link", "Base de disparo (link)", "text", d.base_link, ' placeholder="Link da planilha da base"', " largo")}
@@ -596,10 +619,11 @@ async function salvarFid(form) {
   if (visao === "produto" && !v("pasta")) return aviso("Escolha o produto do disparo.", true);
   if (!v("nome")) { aviso("Dê um nome ao disparo (ex.: Disparo 2).", true); $("f_nome").focus(); return; }
   if (visao === "necessidade" && !v("segmento")) { aviso("Informe o segmento da base.", true); $("f_segmento").focus(); return; }
+  if (v("periodo_inicio") && v("periodo_fim") && v("periodo_inicio") > v("periodo_fim")) { aviso("A data inicial das cotações da base está depois da data final.", true); $("f_periodo_inicio").focus(); return; }
   const agora = new Date().toISOString();
   const dados = {
     manual: true, visao, pasta: visao === "produto" ? v("pasta") : "", segmento: visao === "necessidade" ? v("segmento") : "", nome: v("nome"), data: v("data"),
-    remetente: v("remetente"), carta: v("carta"), gancho: v("gancho"), carta_texto: v("carta_texto"), obs: v("obs"), tamanho_base: n("tamanho_base"), base_limpa_email: n("base_limpa_email"), base_link: v("base_link"),
+    periodo_inicio: v("periodo_inicio"), periodo_fim: v("periodo_fim"), remetente: v("remetente"), carta: v("carta"), gancho: v("gancho"), carta_texto: v("carta_texto"), obs: v("obs"), tamanho_base: n("tamanho_base"), base_limpa_email: n("base_limpa_email"), base_link: v("base_link"),
     bm: { enviados: n("enviados"), delivered_pct: pc("delivered_pct"), opened_pct: pc("opened_pct"), clicked_pct: pc("clicked_pct"), bounced_pct: pc("bounced_pct") },
     retorno: {
       email: { respostas: n("e_respostas"), interessados: n("e_interessados"), pedidos: fidPedidos(form.dataset.id, n("e_pedidos")), sairam: n("e_sairam") },
@@ -2427,6 +2451,7 @@ const GUIA_PAINEL = [
       "Reativação: abra a visão (<b>Por produto</b> ou <b>Por segmento</b>) e o disparo. Na lista do WhatsApp, <b>Abrir conversa</b> abre o WhatsApp com a mensagem pronta; marque o envio e a resposta lead a lead. Os leads do e-mail estão na base, no botão de baixar.",
       "Nos disparos lançados no painel, <b>Subir a lista do WhatsApp</b> monta a lista lead a lead, igual à do ColdZap. Os números do WhatsApp do disparo passam a vir dela.",
       "Na ficha do disparo, <b>Base de disparo · Abrir a base</b> mostra a base usada: o link colado no formulário ou, quando a base foi montada no painel, o Excel com os critérios e o destino de cada lead.",
+      "No <b>Novo disparo</b>, informe o período da base (cotações de … até …). O formulário mostra as bases já usadas no mesmo produto ou segmento e avisa quando o período se cruza, para não mandar de novo para os mesmos leads.",
       "No <b>Funil do e-mail</b> do disparo, digite o total de respostas e de orçamentos do e-mail; logo abaixo, registre cada orçamento gerado.",
       "Institucional: <b>Novo disparo institucional</b> com o segmento, a base e os números do BillionMail.",
       "Nos dois, preencha o gancho e a carta: eles também entram no estudo dos Ganchos."] },
@@ -3195,6 +3220,7 @@ document.addEventListener("input", (ev) => {
   if (ev.target.id === "orcBusca") { state.orcBusca = ev.target.value; renderOrcLista(); }
   if (ev.target.id === "z_padrao" && state.czUp) { state.czUp.padrao = ev.target.value; czRenderResumo(); }
   if (["c_base_limpa", "c_chave", "c_enviados", "c_base_ab"].includes(ev.target.id)) cmCanaisVivo(ev.target);
+  if (["f_visao", "f_pasta", "f_segmento", "f_periodo_inicio", "f_periodo_fim"].includes(ev.target.id)) fidBasesVivo();
 });
 /* Planilha do ColdZap: arrastar o arquivo para a caixa. Fora da caixa, o arquivo solto não abre no lugar do painel. */
 ["dragenter", "dragover"].forEach((t) => document.addEventListener(t, (ev) => {
@@ -3230,7 +3256,8 @@ document.addEventListener("change", (ev) => {
   if (el.id === "czMes") { state.czMes = el.value; return render(); }
   if (el.id === "fidMes") { state.fidMes = el.value; return render(); }
   if (el.id === "geralMes") { state.geralMes = el.value; return render(); }
-  if (el.id === "f_visao") { const c = $("campoSeg"); if (c) c.hidden = el.value !== "necessidade"; const cp = $("campoPasta"); if (cp) cp.hidden = el.value === "necessidade"; return; }
+  if (el.id === "f_visao") { const c = $("campoSeg"); if (c) c.hidden = el.value !== "necessidade"; const cp = $("campoPasta"); if (cp) cp.hidden = el.value === "necessidade"; fidBasesVivo(); return; }
+  if (["f_pasta", "f_periodo_inicio", "f_periodo_fim"].includes(el.id)) return fidBasesVivo();
   if (el.dataset.bm) return salvarBm(el);
   if (el.dataset.ret) return salvarRet(el);
   const trz = el.closest("tr[data-cz]");
