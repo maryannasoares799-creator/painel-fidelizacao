@@ -2506,6 +2506,7 @@ function totaisFrentes(mes = "") {
   const z = czSomar(zs.map(czMetricas)); const c = cmTotais(cs);
   const base = { f: ds.reduce((a, d) => a + (tamFid(d) || 0), 0), i: i.base, c: cs.reduce((a, d) => a + (num(d.tamanho_base) || 0), 0) };
   base.total = base.f + base.i + base.c;
+  base.limpa = ds.reduce((a, d) => a + (num(d.base_limpa_email) ?? metricasDisparo(d).email.total ?? 0), 0) + i.limpa + cs.reduce((a, d) => a + (num(d.base_limpa) || 0), 0);
   return { f, i, c, z, ds, is, cs, zs, base, enviados: f.enviados + i.env + c.env + z.enviados, respostas: f.respostas + i.respostas + c.respostas + z.respostas, orcamentos: f.pedidos + i.orcamentos + c.orcamentos + z.orcamentos };
 }
 /* Meses que têm algum disparo, do mais recente para o mais antigo. */
@@ -2673,7 +2674,7 @@ function telaGeral() {
         <h2 id="h-hero">Reativação de leads e geração de orçamentos para os fornecedores ${ajuda("Acompanhamento consolidado das quatro frentes: Reativação (leads que já cotaram), Institucional (disparos por segmento), Cold mail (carta por fornecedor) e ColdZap (WhatsApp do cold mail).")}</h2></div>
       <div class="hero-stats">
         ${hs("ti-stack-2", "Disparos e listas", nDisp, `${t.ds.length} reativação · ${t.is.length} institucional · ${t.cs.length} cold mail · ${t.zs.length} ColdZap`, cmp(nDisp, nAnt))}
-        ${hs("ti-database", `Tamanho das bases ${ajuda("Leads encontrados nas bases de todos os disparos, antes da limpeza. O ColdZap sai da base do Cold mail, por isso já está dentro dela.")}`, t.base.total, `${t.base.f} reativação · ${t.base.i} institucional · ${t.base.c} cold mail`, cmp(t.base.total, ant?.base.total))}
+        ${hs("ti-database", `Tamanho das bases ${ajuda("Leads encontrados nas bases de todos os disparos, antes da limpeza. A base limpa são os e-mails que ficaram depois da limpeza (os do WhatsApp ficam fora dela). O ColdZap sai da base do Cold mail, por isso já está dentro dela.")}`, t.base.total, `<b>${t.base.limpa}</b> e&#8209;mails na base limpa<br>${t.base.f} reativação · ${t.base.i} institucional · ${t.base.c} cold mail`, cmp(t.base.total, ant?.base.total))}
         ${hs("ti-send", "Mensagens enviadas", t.enviados, "e-mail e WhatsApp somados", cmp(t.enviados, ant?.enviados))}
         ${hs("ti-message-circle", "Respostas", t.respostas, `${br(pct(t.respostas, t.enviados))}% das enviadas`, cmp(t.respostas, ant?.respostas))}
         ${hs("ti-file-invoice", "Orçamentos gerados", t.orcamentos, t.respostas ? `${br(pct(t.orcamentos, t.respostas))}% das respostas` : "marcados nas listas", cmp(t.orcamentos, ant?.orcamentos), "destaque")}
