@@ -2467,7 +2467,8 @@ const GUIA_PAINEL = [
       "Teste A/B (mesmo fornecedor, base em metades A e B): no fornecedor, <b>Pedir à IA › Comparar A/B</b>.",
       "Entre fornecedores: na tela do Cold mail, <b>Comparar envios</b> e escolha os dois.",
       "A comparação vale pela taxa de resposta; abertura e cliques ajudam a explicar. Assunto, gancho e carta de cada um vão junto."] },
-    { ic: "ti-alert-triangle", titulo: "Saúde do envio", serve: "Aviso quando a base ou a carta estão com problema.", passos: [
+    { ic: "ti-alert-triangle", titulo: "Saúde do envio", serve: "O teste antes de disparar e o aviso quando a base ou a carta estão com problema.", passos: [
+      "Antes de disparar, envie a carta pelo BillionMail para o endereço do <b>Mail-Tester</b> (mail-tester.com). Com nota 9 ou mais, pode disparar; abaixo de 9, corrija antes. Anote a nota na observação do disparo.",
       "Bounce abaixo de 2% é saudável; de 2% a 5%, atenção; acima de 5%, limpe a base antes do próximo disparo.",
       "Leitura abaixo de 20% costuma indicar caixa de spam ou assunto fraco.",
       "O aviso aparece no envio do fornecedor, e o bounce alto entra nas Pendências."] },
