@@ -480,9 +480,47 @@ function telaFidManual(d, p) {
     ${secao("h-res", "ti-chart-bar", "Resultado", "E-mail e WhatsApp juntos", kpis(mm.geral))}
     ${painel("h-fg", "ti-filter", "Funil do disparo", "E-mail e WhatsApp juntos", funil(fidEtapas(mm.geral), "var(--f-fid)"))}
     ${secao("h-fun", "ti-mail", "Funil do e-mail", "Copie da tela de Analytics do BillionMail: o Success e os percentuais, como aparecem", funilEmail(d, mm.email))}
+    ${state.podeEditar ? secao("h-orf", "ti-file-invoice", "Orçamentos do e-mail", `${orcsDoEnvio(d.id).length} registrado(s) · entram na tela Orçamentos`, fidOrcForm(d)) : ""}
     ${secao("h-can", "ti-arrows-split-2", "E-mail × WhatsApp", "Percentuais sobre os enviados em cada canal", canais(mm))}
     ${blocoFidZap(d)}
   </div>`;
+}
+/* Orçamentos do e-mail do disparo da Reativação: o mesmo registro do Cold mail (coleção orcamentos, envio = id do disparo).
+   Enquanto há linhas sem salvar (data-sujo), os dados que chegam do banco não redesenham a página. */
+const fidOrcNome = (d) => `Reativação · ${d.segmento || pastaDe(d)?.nome || d.nome || ""}`;
+const fidOrcSujo = () => $("fidOrcForm")?.dataset.sujo === "1";
+function fidOrcForm(d) {
+  if (state.orcErro) return orcBloco(d.id, true);
+  return `<form id="fidOrcForm" data-disparo="${esc(d.id)}" novalidate>${orcBloco(d.id, true)}
+    <div class="acoes" style="margin-top:12px"><button type="submit" class="btn" id="fidOrcSalvar"><i class="ti ti-device-floppy" aria-hidden="true"></i>Salvar orçamentos</button><span class="note" id="fidOrcMsg" role="status"></span></div></form>`;
+}
+async function salvarFidOrc(form) {
+  const id = form.dataset.disparo; const d = state.disparos.find((x) => x.id === id); if (!d || !db || !state.podeEditar) return;
+  const msg = $("fidOrcMsg"); const aviso = (t, e) => { if (msg) { msg.textContent = t; msg.classList.toggle("err", !!e); } };
+  const orcs = orcDoForm(); const tirar = (form.dataset.orcTirar || "").split(",").filter(Boolean);
+  if (!orcs.length && !tirar.length) return aviso("Adicione um orçamento antes de salvar.", true);
+  const repet = cmRepetidos(orcs, id, tirar);
+  if (repet.length && !confirmaRepetido(repet)) return aviso("Nada foi salvo. Confira o orçamento que pode estar repetido.", true);
+  const agora = new Date().toISOString(); const btn = $("fidOrcSalvar"); if (btn) btn.disabled = true;
+  const atual = num(d.retorno?.email?.pedidos) || 0; const nOrc = Math.max(atual, orcs.length);
+  try {
+    const lote = db.batch(); const salvos = [];
+    orcs.forEach((o, j) => {
+      const oid = o._id || `orc-${Date.now().toString(36)}-${j}`; const x = { frente: "reativacao", envio: id, fornecedor: fidOrcNome(d), atualizado_em: agora };
+      ORC_CAMPOS.forEach(([c]) => (x[c] = o[c])); if (!o._id) x.criado_em = agora;
+      lote.set(db.collection("orcamentos").doc(oid), x, { merge: true }); salvos.push({ _id: oid, ...x });
+    });
+    tirar.forEach((oid) => lote.delete(db.collection("orcamentos").doc(oid)));
+    if (nOrc !== atual) lote.update(db.collection("disparos").doc(id), { "retorno.email.pedidos": nOrc, atualizado_em: agora });
+    await lote.commit();
+    state.orcs = [...(state.orcs || []).filter((o) => !tirar.includes(o._id) && !salvos.some((x) => x._id === o._id)), ...salvos];
+    if (nOrc !== atual) d.retorno = { ...(d.retorno || {}), email: { ...(d.retorno?.email || {}), pedidos: nOrc } };
+    render();
+    const m2 = $("fidOrcMsg"); if (m2) m2.textContent = `Orçamentos salvos (${orcs.length}).`;
+  } catch (e) {
+    if (btn) btn.disabled = false;
+    aviso(semPermissao(e) ? "Você tem acesso só de leitura a este painel." : "Não foi possível salvar. Tente de novo em alguns segundos.", true);
+  }
 }
 /* Lista do WhatsApp do disparo da Reativação: a mesma lista do ColdZap (lead a lead), ligada ao disparo pelo fid_disparo. */
 function blocoFidZap(d) {
@@ -564,7 +602,7 @@ async function salvarFid(form) {
     remetente: v("remetente"), carta: v("carta"), gancho: v("gancho"), carta_texto: v("carta_texto"), obs: v("obs"), tamanho_base: n("tamanho_base"), base_limpa_email: n("base_limpa_email"), base_link: v("base_link"),
     bm: { enviados: n("enviados"), delivered_pct: pc("delivered_pct"), opened_pct: pc("opened_pct"), clicked_pct: pc("clicked_pct"), bounced_pct: pc("bounced_pct") },
     retorno: {
-      email: { respostas: n("e_respostas"), interessados: n("e_interessados"), pedidos: n("e_pedidos"), sairam: n("e_sairam") },
+      email: { respostas: n("e_respostas"), interessados: n("e_interessados"), pedidos: fidPedidos(form.dataset.id, n("e_pedidos")), sairam: n("e_sairam") },
       whatsapp: form.dataset.id && czDoFid(form.dataset.id) ? state.disparos.find((x) => x.id === form.dataset.id)?.retorno?.whatsapp || {}
         : { total: n("w_total"), enviados: n("w_enviados"), respostas: n("w_respostas"), interessados: n("w_interessados"), pedidos: n("w_pedidos"), sairam: n("w_sairam") },
     },
@@ -603,6 +641,8 @@ function funilEmail(d, me) {
     : bm[k] != null ? `${br(bm[k])}${pctCampo ? "%" : ""}` : "—";
   const n = (x) => (x == null ? "—" : x);
   const ent = f.entregues;
+  const ed = d.manual && state.podeEditar;
+  const ret = (k, rot) => (ed ? `<input type="number" min="0" step="1" inputmode="numeric" data-ret="${k}" data-disparo="${esc(d.id)}" id="ret-${k}" value="${num(d.retorno?.email?.[k]) ?? ""}" placeholder="—" style="width:96px" aria-label="${rot} do e-mail">` : "");
   const linhas = [
     ["Tamanho da base", "", n(d.tamanho_base), "Leads encontrados no período"],
     ["Base limpa", "", n(d.base_limpa_email), "E-mails que foram para o disparo"],
@@ -611,18 +651,32 @@ function funilEmail(d, me) {
     ["Abertos", campo("opened_pct", true), n(f.abertos), "Opened · é o % lido"],
     ["Cliques", campo("clicked_pct", true), n(f.cliques), "Clicked"],
     ["Bounce", campo("bounced_pct", true), n(f.bounces), "Bounced · e-mail que voltou"],
-    ["Respostas", "", me.respostas, (d.manual ? "Lançadas em Editar disparo" : "Os leads do e-mail ficam na base, no botão de baixar") + (ent ? ` · ${br(pct(me.respostas, ent))}% dos entregues` : "")],
-    ["Orçamentos", "", me.pedidos, [ent ? `${br(pct(me.pedidos, ent))}% dos entregues` : "", me.respostas ? `${br(pct(me.pedidos, me.respostas))}% das respostas` : ""].filter(Boolean).join(" · ") || "Orçamentos gerados pelas respostas"],
+    ["Respostas", ret("respostas", "Respostas"), me.respostas, (ed ? "Respostas ao e-mail: digite o total" : d.manual ? "Lançadas em Editar disparo" : "Os leads do e-mail ficam na base, no botão de baixar") + (ent ? ` · ${br(pct(me.respostas, ent))}% dos entregues` : "")],
+    ["Orçamentos", ret("pedidos", "Orçamentos"), me.pedidos, [ed ? "Digite o total, ou registre cada orçamento logo abaixo" : "", ent ? `${br(pct(me.pedidos, ent))}% dos entregues` : "", me.respostas ? `${br(pct(me.pedidos, me.respostas))}% das respostas` : ""].filter(Boolean).join(" · ") || "Orçamentos gerados pelas respostas"],
   ];
   const visual = f.env ? `<div class="painel">${funil([
     { nome: "Enviados", icone: "ti-send", v: f.env }, { nome: "Entregues", icone: "ti-mail-check", v: ent || 0 },
     { nome: "Abertos", icone: "ti-mail-opened", v: f.abertos || 0 }, { nome: "Cliques", icone: "ti-click", v: f.cliques || 0 },
     { nome: "Respostas", icone: "ti-message-circle", v: me.respostas }, { nome: "Orçamentos", icone: "ti-file-invoice", v: me.pedidos },
   ], "var(--f-fid)")}</div>` : "";
-  return `<div class="pilha" style="gap:14px">${visual}<div class="tbl-wrap"><table><thead><tr><th>Etapa</th><th>No BillionMail</th><th>Quantidade</th><th>Onde achar / taxa</th></tr></thead><tbody>${linhas.map(([a, b, c, t]) =>
+  return `<div class="pilha" style="gap:14px">${visual}<div class="tbl-wrap"><table><thead><tr><th>Etapa</th><th>Lançar</th><th>Quantidade</th><th>Onde achar / taxa</th></tr></thead><tbody>${linhas.map(([a, b, c, t]) =>
     `<tr><td><b>${a}</b></td><td class="num">${b}</td><td class="num">${c}</td><td class="note">${t}</td></tr>`).join("")}</tbody></table></div></div>`;
 }
 
+/* Respostas e orçamentos do e-mail digitados no funil (disparo lançado no painel). O total de orçamentos nunca fica
+   abaixo dos orçamentos registrados no bloco "Orçamentos do e-mail". */
+const fidPedidos = (id, v) => { const nDet = id ? orcsDoEnvio(id).length : 0; return nDet && (v ?? 0) < nDet ? nDet : v; };
+async function salvarRet(el) {
+  const id = el.dataset.disparo; const d = state.disparos.find((x) => x.id === id); if (!d || !db || !state.podeEditar) return;
+  const k = el.dataset.ret === "pedidos" ? "pedidos" : "respostas";
+  let v = el.value === "" ? null : Math.max(0, Math.round(+el.value)); if (k === "pedidos") v = fidPedidos(id, v);
+  el.disabled = true;
+  try {
+    await db.collection("disparos").doc(id).update({ [`retorno.email.${k}`]: v, atualizado_em: new Date().toISOString() });
+    d.retorno = { ...(d.retorno || {}), email: { ...(d.retorno?.email || {}), [k]: v } };
+    if (fidOrcSujo()) { el.disabled = false; el.value = v ?? ""; } else render();
+  } catch (e) { el.disabled = false; el.setCustomValidity("Não foi possível salvar"); el.reportValidity(); }
+}
 async function salvarBm(el) {
   const id = el.dataset.disparo; const d = state.disparos.find((x) => x.id === id); if (!d || !db) return;
   const ehPct = el.dataset.bm.endsWith("_pct");
@@ -1663,15 +1717,15 @@ const orcLinha = (o = {}) => `<div class="orc-linha" data-orc="${esc(o._id || ""
   tipo === "canal" ? `<label class="campo">${rot}${orcCanalSel(o[k], ` data-oc="${k}"`)}</label>`
   : `<label class="campo">${rot}<input type="${tipo}" data-oc="${k}" value="${esc(o[k] ?? "")}"${k === "perfil" ? ' list="orcPerfis"' : k === "regiao" ? ' list="orcRegioes"' : ""} autocomplete="off"></label>`).join("")}</div>
   <button type="button" class="btn secundario orc-tirar" data-orc-tirar="1"><i class="ti ti-trash" aria-hidden="true"></i>Tirar este orçamento</button></div>`;
-function orcBloco(envioId) {
+function orcBloco(envioId, reat) {
   if (!state.podeEditar) return "";
   if (state.orcErro) return `<p class="analise-nota orc-aviso"><i class="ti ti-lock" aria-hidden="true"></i>O detalhe dos orçamentos ainda não está liberado no banco do painel. Falta publicar a regra nova do Firestore.</p>`;
   const valores = (k) => [...new Set((state.orcs || []).map((o) => String(o[k] || "").trim()).filter(Boolean))].sort();
   const pronto = !!state.carregado.orc;
   return `<div class="orc-bloco" data-envio="${esc(envioId || "")}" data-orc-pronto="${pronto ? 1 : 0}"><div class="orc-cab"><b><i class="ti ti-file-invoice" aria-hidden="true"></i>Detalhe dos orçamentos</b>
       <span class="note">Um por lead. Dica: copie a linha da planilha (Data, ID, Produto/Serviço…) e cole no campo Data, que o painel preenche os outros campos. Ao salvar, o número de Orçamentos acompanha a lista.</span>
-      <span class="note">Canal: deixe E-mail. Use WhatsApp só quando o pedido veio pelo WhatsApp e o fornecedor não tem lista no ColdZap (com lista, marque o lead lá).</span></div>
-    ${!pronto && envioId ? `<p class="note orc-carregando"><i class="ti ti-loader-2" aria-hidden="true"></i> Carregando os orçamentos deste envio…</p>` : ""}
+      <span class="note">${reat ? "Canal: deixe E-mail. Os orçamentos do WhatsApp deste disparo são marcados na Lista do WhatsApp, mais abaixo." : "Canal: deixe E-mail. Use WhatsApp só quando o pedido veio pelo WhatsApp e o fornecedor não tem lista no ColdZap (com lista, marque o lead lá)."}</span></div>
+    ${!pronto && envioId ? `<p class="note orc-carregando"><i class="ti ti-loader-2" aria-hidden="true"></i> Carregando os orçamentos deste ${reat ? "disparo" : "envio"}…</p>` : ""}
     <div id="orcLinhas" class="orc-linhas">${orcsDoEnvio(envioId).map(orcLinha).join("")}</div>
     <button type="button" class="btn secundario" style="justify-self:start" data-orc-add="1"><i class="ti ti-plus" aria-hidden="true"></i>Adicionar orçamento</button>
     <datalist id="orcPerfis">${valores("perfil").map((v) => `<option value="${esc(v)}">`).join("")}</datalist>
@@ -1682,7 +1736,7 @@ function orcBloco(envioId) {
 function orcBlocoVivo() {
   const b = document.querySelector('.orc-bloco[data-orc-pronto="0"]'); if (!b || !state.carregado.orc) return;
   const novas = [...b.querySelectorAll("#orcLinhas .orc-linha")].filter((l) => !l.dataset.orc);
-  const t = document.createElement("div"); t.innerHTML = orcBloco(b.dataset.envio || ""); const nb = t.firstElementChild;
+  const t = document.createElement("div"); t.innerHTML = orcBloco(b.dataset.envio || "", !!b.closest("#fidOrcForm")); const nb = t.firstElementChild;
   if (!nb) return b.remove();
   const ls = nb.querySelector("#orcLinhas"); if (ls) novas.forEach((l) => ls.appendChild(l));
   b.replaceWith(nb);
@@ -1705,8 +1759,8 @@ const orcDoForm = () => [...document.querySelectorAll("#orcLinhas .orc-linha")].
 /* ---------- Orçamentos: todos juntos numa tela só (só operadores) ----------
    E-mail: os orçamentos registrados nos envios do Cold mail (coleção "orcamentos").
    WhatsApp: os leads do ColdZap marcados com orçamento (o número fica em orc_id ou na observação).
-   Reativação: entra só a lista do WhatsApp do disparo (mesma coleção do ColdZap, com fid_disparo).
-   O e-mail da Reativação e o Institucional guardam só o número de orçamentos, sem o detalhe, por isso não entram na lista. */
+   Reativação: os orçamentos do e-mail registrados no disparo (coleção "orcamentos", envio = id do disparo) e a lista do WhatsApp
+   do disparo (mesma coleção do ColdZap, com fid_disparo). O Institucional guarda só o número de orçamentos, por isso não entra na lista. */
 const diaDe = (s) => { if (!s) return ""; if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return s; const d = new Date(s); return isNaN(d) ? String(s).slice(0, 10)
   : `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
 const chaveCm = (d) => normChave(d.chave) || "sem-id:" + String(d.empresa || "").trim().toLowerCase();
@@ -1719,9 +1773,9 @@ const telChave = (s) => { const d = soDig(s); return d.length >= 8 ? d.slice(-8)
 const mailChave = (s) => String(s ?? "").trim().toLowerCase();
 /* Número do orçamento no lead do ColdZap: o campo próprio ou, nos mais antigos, a observação que tem só o número (ex.: "#80000"). */
 const idDoLead = (l) => soDig(l.orc_id) || (/^\s*#?\s*\d{4,8}\s*$/.test(l.obs || "") ? soDig(l.obs) : "");
-const idtEmail = (o, envio) => { const d = state.cm.find((x) => x.id === envio);
+const idtEmail = (o, envio) => { const d = state.cm.find((x) => x.id === envio); const f = d ? null : state.disparos.find((x) => x.id === envio);
   return { ref: "orc:" + (o._id || ""), grupo: "cm:" + envio, id: soDig(o.id_orcamento), mail: mailChave(o.email), tel: telChave(o.telefone),
-    onde: `${String(d?.empresa || o.fornecedor || "").trim() || "outro envio"}, ${o.canal === "whatsapp" ? "WhatsApp" : "e-mail"}${o.data ? ", " + fmtData(diaDe(o.data)) : ""}` }; };
+    onde: `${String(d?.empresa || (f && fidOrcNome(f)) || o.fornecedor || "").trim() || "outro envio"}, ${o.canal === "whatsapp" ? "WhatsApp" : "e-mail"}${o.data ? ", " + fmtData(diaDe(o.data)) : ""}` }; };
 const idtLead = (l) => { const z = czListaPorId(l.disparo); const dt = diaDe(l.orcamento_em || l.respondido_em || "");
   return { ref: "czl:" + l._id, grupo: "cz:" + l.disparo, id: idDoLead(l), mail: mailChave(l.email), tel: telChave(l.celular),
     onde: `${String(z?.empresa || "").trim() || "lista do ColdZap"}, WhatsApp${dt ? ", " + fmtData(dt) : ""}` }; };
@@ -1757,10 +1811,12 @@ function czSemRepetido(l, idNovo) {
   return !achou.length || confirmaRepetido([[l.empresa || l.nome || "Este lead", achou]]);
 }
 function orcTodos() {
-  const em = (state.orcs || []).map((o) => { const d = state.cm.find((x) => x.id === o.envio);
+  const em = (state.orcs || []).map((o) => { const d = state.cm.find((x) => x.id === o.envio); const f = d ? null : state.disparos.find((x) => x.id === o.envio);
+    const det = { id_orcamento: o.id_orcamento, produto: o.produto, comprador: o.comprador, empresa: o.empresa, email: o.email, telefone: o.telefone, regiao: o.regiao, perfil: o.perfil };
+    if (f) return { id: o._id, canal: o.canal === "whatsapp" ? "whatsapp" : "email", reat: true, doEnvio: true, data: diaDe(o.data), fornecedor: fidOrcNome(f), ir: "disparo:" + f.id,
+      origem: `disparo da Reativação${f.data ? " · " + fmtData(f.data) : ""}`, ...det };
     return { id: o._id, canal: o.canal === "whatsapp" ? "whatsapp" : "email", doEnvio: true, data: diaDe(o.data), fornecedor: String(d?.empresa || o.fornecedor || "").trim(), ir: d ? "cmf:" + chaveCm(d) : "",
-      origem: d ? `${baseNome(d)}${d.data_disparo ? " · disparo em " + fmtData(d.data_disparo) : ""}` : "", id_orcamento: o.id_orcamento, produto: o.produto,
-      comprador: o.comprador, empresa: o.empresa, email: o.email, telefone: o.telefone, regiao: o.regiao, perfil: o.perfil }; });
+      origem: d ? `${baseNome(d)}${d.data_disparo ? " · disparo em " + fmtData(d.data_disparo) : ""}` : "", ...det }; });
   const wa = state.czOk ? state.czLeads.filter((l) => l.orcamento).map((l) => { const z = czListaPorId(l.disparo); const reat = !!z?.fid_disparo;
     return { id: l._id, canal: "whatsapp", reat, data: diaDe(l.orcamento_em || l.respondido_em || l.enviado_em || z?.data), fornecedor: String(z?.empresa || "").trim(), ir: z ? czIr(z) : "",
       origem: reat ? `disparo da Reativação${z.data ? " · " + fmtData(z.data) : ""}` : z?.data ? "lista de " + fmtData(z.data) : "lista do ColdZap", id_orcamento: idDoLead(l), produto: z?.produto || "",
@@ -1776,7 +1832,7 @@ function orcFiltrados() {
 }
 const orcContagem = ({ base, lista }) => (state.orcBusca.trim() ? `${lista.length} de ${base.length} orçamento(s)` : `${base.length} orçamento(s) · mais recentes primeiro`);
 function orcListaHtml({ todos, lista }) {
-  if (!todos.length) return vazio("ti-file-invoice", "Nenhum orçamento registrado ainda.", "Registre no envio do fornecedor, no Cold mail (Registrar orçamento), ou marque o orçamento do lead na lista do ColdZap.");
+  if (!todos.length) return vazio("ti-file-invoice", "Nenhum orçamento registrado ainda.", "Registre no envio do fornecedor, no Cold mail (Registrar orçamento), em Orçamentos do e-mail no disparo da Reativação, ou marque o orçamento do lead na lista do ColdZap.");
   if (!lista.length) return vazio("ti-search-off", "Nenhum orçamento com esses filtros.", "Troque o período ou o canal, ou limpe a busca.");
   const tx = (v) => esc(String(v ?? "").trim()) || "—";
   const tem = (v) => !!String(v ?? "").trim();
@@ -1813,7 +1869,7 @@ function telaOrcamentos() {
     <div class="acoes periodo g-filtros">
       ${rotulo("orcMes", "ti-calendar-month", "Período", opc([["", "Todos os meses"], ...ms.map((m) => [m, nomeMes(m)])], state.orcMes))}
       ${rotulo("orcCanal", "ti-arrows-split", "Canal", opc([["", "Todos os canais"], ["email", "E-mail"], ["whatsapp", "WhatsApp"]], state.orcCanal))}
-      ${ajuda("O mês é o da data do orçamento. No WhatsApp, é o dia em que o orçamento foi marcado na lista (nos mais antigos, o dia da resposta). A Reativação entra pela lista do WhatsApp do disparo; o e-mail da Reativação e o Institucional guardam só o número de orçamentos, por isso não aparecem aqui.")}
+      ${ajuda("O mês é o da data do orçamento. No WhatsApp, é o dia em que o orçamento foi marcado na lista (nos mais antigos, o dia da resposta). A Reativação entra pelos orçamentos registrados no disparo (e-mail) e pela lista do WhatsApp do disparo; o Institucional guarda só o número de orçamentos, por isso não aparece aqui.")}
     </div>
     ${state.orcErro ? `<p class="analise-nota"><i class="ti ti-lock" aria-hidden="true"></i><span>Os orçamentos do e-mail não carregaram. Recarregue a página; se continuar, falta liberar a regra do Firestore.</span></p>` : ""}
     ${kpiGrid([
@@ -2362,6 +2418,7 @@ const GUIA_PAINEL = [
       "Para acrescentar leads depois, use <b>Editar lista ou acrescentar leads</b>: quem já está na lista não repete."] },
     { ic: "ti-file-invoice", titulo: "Orçamentos", serve: "Registrar o orçamento gerado e ver todos juntos, do e-mail e do WhatsApp.", ir: "orcamentos", rotIr: "Abrir os Orçamentos", soOperador: true, passos: [
       "No envio do fornecedor, <b>Registrar orçamento</b>: um por lead. Dica: cole a linha da planilha no campo Data e o painel preenche o resto.",
+      "No disparo da Reativação, o bloco <b>Orçamentos do e-mail</b> faz o mesmo para os orçamentos que vieram do e-mail.",
       "O <b>Canal</b> do orçamento fica em E-mail. Use WhatsApp só quando o pedido veio pelo WhatsApp e o fornecedor não tem lista no ColdZap. Com lista, marque o orçamento no lead e anote o número dele.",
       "Ao salvar, o painel avisa se o mesmo ID ou o mesmo comprador já tem orçamento em outro envio ou lista. Se for outro pedido, confirme; se for o mesmo, cancele.",
       "Em <b>Painel › Orçamentos</b>, todos aparecem juntos, do e-mail e do WhatsApp, com filtro por mês e canal e busca por fornecedor ou comprador.",
@@ -2370,6 +2427,7 @@ const GUIA_PAINEL = [
       "Reativação: abra a visão (<b>Por produto</b> ou <b>Por segmento</b>) e o disparo. Na lista do WhatsApp, <b>Abrir conversa</b> abre o WhatsApp com a mensagem pronta; marque o envio e a resposta lead a lead. Os leads do e-mail estão na base, no botão de baixar.",
       "Nos disparos lançados no painel, <b>Subir a lista do WhatsApp</b> monta a lista lead a lead, igual à do ColdZap. Os números do WhatsApp do disparo passam a vir dela.",
       "Na ficha do disparo, <b>Base de disparo · Abrir a base</b> mostra a base usada: o link colado no formulário ou, quando a base foi montada no painel, o Excel com os critérios e o destino de cada lead.",
+      "No <b>Funil do e-mail</b> do disparo, digite o total de respostas e de orçamentos do e-mail; logo abaixo, registre cada orçamento gerado.",
       "Institucional: <b>Novo disparo institucional</b> com o segmento, a base e os números do BillionMail.",
       "Nos dois, preencha o gancho e a carta: eles também entram no estudo dos Ganchos."] },
   ]],
@@ -2696,6 +2754,7 @@ function atualizar() {
   if ((r.tipo === "cm" || r.tipo === "cm-novo") && $("cmForm")) { orcBlocoVivo(); return cmCanaisVivo(null); }
   if ((r.tipo === "fid-novo" || r.tipo === "fid-editar") && $("fidForm")) return;
   if ((r.tipo === "cz-nova" || r.tipo === "cz-editar" || r.tipo === "fidzap") && $("czForm")) return;
+  if (r.tipo === "disparo" && fidOrcSujo()) return orcBlocoVivo();
   if (a.startsWith("obs-") || a.startsWith("czobs-") || a.startsWith("czorc-")) return;
   if (a === "busca") return renderLeadsSomente();
   if (a === "czbusca") return renderCzLeads();
@@ -3056,9 +3115,9 @@ document.addEventListener("click", (ev) => {
     ls?.lastElementChild?.querySelector("input")?.focus({ preventScroll: true });
     return;
   }
-  if (ev.target.closest("[data-orc-add]")) { const ls = $("orcLinhas"); if (ls) { ls.insertAdjacentHTML("beforeend", orcLinha()); ls.lastElementChild.querySelector("input").focus(); } return; }
+  if (ev.target.closest("[data-orc-add]")) { const ls = $("orcLinhas"); if (ls) { ls.insertAdjacentHTML("beforeend", orcLinha()); ls.lastElementChild.querySelector("input").focus(); } if ($("fidOrcForm")) $("fidOrcForm").dataset.sujo = "1"; return; }
   const otr = ev.target.closest("[data-orc-tirar]");
-  if (otr) { const l = otr.closest(".orc-linha"); const f = $("cmForm"); if (l.dataset.orc && f) f.dataset.orcTirar = [f.dataset.orcTirar, l.dataset.orc].filter(Boolean).join(","); l.remove(); return; }
+  if (otr) { const l = otr.closest(".orc-linha"); const f = $("cmForm") || $("fidOrcForm"); if (l.dataset.orc && f) f.dataset.orcTirar = [f.dataset.orcTirar, l.dataset.orc].filter(Boolean).join(","); if ($("fidOrcForm")) $("fidOrcForm").dataset.sujo = "1"; l.remove(); return; }
   if (ev.target.closest("[data-tema]")) return trocarTema();
   if (ev.target.closest("[data-atualizar]")) return irParaVersao(versaoNova || VERSAO);
   const vs = ev.target.closest("[data-vista]");
@@ -3110,13 +3169,13 @@ document.addEventListener("click", (ev) => {
   const i = b.dataset.ir.indexOf(":");
   ir(i < 0 ? { tipo: b.dataset.ir } : { tipo: b.dataset.ir.slice(0, i), id: b.dataset.ir.slice(i + 1) });
 });
-document.addEventListener("submit", (ev) => { if (ev.target.id === "instForm") { ev.preventDefault(); salvarInst(ev.target); } if (ev.target.id === "cmForm") { ev.preventDefault(); salvarCm(ev.target); } if (ev.target.id === "fidForm") { ev.preventDefault(); salvarFid(ev.target); } if (ev.target.id === "czForm") { ev.preventDefault(); salvarCzForm(ev.target); } if (ev.target.id === "metaForm") { ev.preventDefault(); salvarMeta(ev.target); } });
+document.addEventListener("submit", (ev) => { if (ev.target.id === "instForm") { ev.preventDefault(); salvarInst(ev.target); } if (ev.target.id === "cmForm") { ev.preventDefault(); salvarCm(ev.target); } if (ev.target.id === "fidOrcForm") { ev.preventDefault(); salvarFidOrc(ev.target); } if (ev.target.id === "fidForm") { ev.preventDefault(); salvarFid(ev.target); } if (ev.target.id === "czForm") { ev.preventDefault(); salvarCzForm(ev.target); } if (ev.target.id === "metaForm") { ev.preventDefault(); salvarMeta(ev.target); } });
 document.addEventListener("toggle", (ev) => { if (ev.target.id === "leadsDet") state.leadsAberto = ev.target.open; }, true);
 document.addEventListener("paste", (ev) => {
   const inp = ev.target.closest?.(".orc-linha input"); if (!inp) return;
   const txt = (ev.clipboardData?.getData("text") || "").replace(/\r/g, "");
   if (!/[\t\n]/.test(txt.trim())) return;
-  ev.preventDefault();
+  ev.preventDefault(); if ($("fidOrcForm")) $("fidOrcForm").dataset.sujo = "1";
   const ini = Math.max(0, ORC_CAMPOS.findIndex(([k]) => k === inp.dataset.oc));
   const linhas = txt.split("\n").filter((l) => l.trim() && !/^\s*data\s*\t\s*id/i.test(l));
   let linha = inp.closest(".orc-linha");
@@ -3127,6 +3186,7 @@ document.addEventListener("paste", (ev) => {
   });
 });
 document.addEventListener("input", (ev) => {
+  const fo = ev.target.closest?.("#fidOrcForm"); if (fo) fo.dataset.sujo = "1";
   if (ev.target.id === "busca") { state.busca = ev.target.value; renderLeadsSomente(); }
   if (ev.target.id === "czbusca") { state.busca = ev.target.value; renderCzLeads(); }
   if (ev.target.id === "cmBusca") { state.cmBusca = ev.target.value; renderCmLista(); }
@@ -3172,6 +3232,7 @@ document.addEventListener("change", (ev) => {
   if (el.id === "geralMes") { state.geralMes = el.value; return render(); }
   if (el.id === "f_visao") { const c = $("campoSeg"); if (c) c.hidden = el.value !== "necessidade"; const cp = $("campoPasta"); if (cp) cp.hidden = el.value === "necessidade"; return; }
   if (el.dataset.bm) return salvarBm(el);
+  if (el.dataset.ret) return salvarRet(el);
   const trz = el.closest("tr[data-cz]");
   if (trz && el.dataset.cf && el.dataset.cf !== "obs") {
     const valor = el.type === "checkbox" ? el.checked : el.dataset.cf === "orc_id" ? el.value.trim() : el.value;
