@@ -248,7 +248,7 @@ function crumbs() {
 /* ---------- blocos (reativação) ---------- */
 function kpis(m, base) {
   return kpiGrid([
-    ...(base ? [["Tamanho da base", m.total, base.sub, false, "ti-users-group"]] : []),
+    ...(base ? [["Tamanho da base", base.tamanho ?? m.total, base.sub, false, "ti-users-group"]] : []),
     ["Enviados", m.enviados, m.enviados < m.total ? `${m.total - m.enviados} aguardando envio` : base ? "toda a base enviada" : `${m.total} na base`, false, "ti-send", m.total ? pct(m.enviados, m.total) : null],
     ["Responderam", m.respostas, `${br(pct(m.respostas, m.enviados))}% dos enviados`, false, "ti-message-circle"],
     ["Interessados", m.interessados, `${br(pct(m.interessados, m.enviados))}% dos enviados`, false, "ti-thumb-up"],
@@ -378,8 +378,8 @@ function cardVisao(k) {
 /* Reativação por período: mês do envio, ou a data planejada do disparo ainda não enviado. */
 const mesFid = (d) => dataEnvio(d) || d.data || "";
 const fidDoMes = (ds, mes) => ds.filter((d) => !mes || mesFid(d).startsWith(mes));
-const baseFid = (ds, mes, m, universo) => { const ant = mes ? fidDoMes(universo, mesAnterior(mes)) : [];
-  return { sub: [`${ds.length} disparo(s)`, vsMes(mes, m.total, ant.length ? somar(ant.map((d) => metricasDisparo(d).geral)).total : null)].filter(Boolean).join(" · ") }; };
+const baseFid = (ds, mes, m, universo) => { const ant = mes ? fidDoMes(universo, mesAnterior(mes)) : []; const tam = (ls) => ls.reduce((a, d) => a + (tamFid(d) || 0), 0);
+  const tamanho = tam(ds); return { tamanho, sub: [`${ds.length} disparo(s)`, vsMes(mes, tamanho, ant.length ? tam(ant) : null)].filter(Boolean).join(" · ") }; };
 function telaInicio() {
   cab("Reativação", "Quem já cotou na plataforma recebe e-mail e WhatsApp com novas ofertas, em duas visões: por produto (outras opções do que cotou) e por segmento (o que o segmento dele costuma usar).");
   const mesesFid = mesesDe(state.disparos.map(mesFid)); const mes = mesesFid.includes(state.fidMes) ? state.fidMes : "";
@@ -2495,13 +2495,18 @@ const guiaHtml = () => `<div class="guia">${GUIA_PAINEL.map(([grupo, itens]) => 
   <div class="guia-corpo"><ol>${g.passos.map((p) => `<li>${p}</li>`).join("")}</ol>${g.ir && (state.podeEditar || !g.soOperador) ? `<button type="button" class="abrir" data-ir="${g.ir}">${g.rotIr} <i class="ti ti-arrow-right" aria-hidden="true"></i></button>` : ""}</div></details>`).join("")}</div></div>`).join("")}</div>`;
 /* Totais das quatro frentes. Com um mês ("2026-11"), entram só os disparos que saíram naquele mês:
    as respostas e os orçamentos contam no mês em que o disparo saiu, não no dia em que a resposta chegou. */
+/* Tamanho da base do disparo da Reativação: leads encontrados antes da limpeza (tamanho_base; nos antigos, leads_base).
+   Sem esse número, conta os leads do disparo (e-mail e WhatsApp). */
+const tamFid = (d) => num(d.tamanho_base) ?? num(d.leads_base) ?? metricasDisparo(d).geral.total;
 function totaisFrentes(mes = "") {
   const noMes = (dt) => !mes || String(dt || "").startsWith(mes);
   const ds = state.disparos.filter((d) => !mes || dataEnvio(d).startsWith(mes));
   const is = state.inst.filter((d) => noMes(d.data_disparo)); const cs = state.cm.filter((d) => noMes(d.data_disparo)); const zs = state.cz.filter((d) => noMes(d.data));
   const f = somar(ds.map((d) => metricasDisparo(d).geral)); const i = instSomar(is);
   const z = czSomar(zs.map(czMetricas)); const c = cmTotais(cs);
-  return { f, i, c, z, ds, is, cs, zs, enviados: f.enviados + i.env + c.env + z.enviados, respostas: f.respostas + i.respostas + c.respostas + z.respostas, orcamentos: f.pedidos + i.orcamentos + c.orcamentos + z.orcamentos };
+  const base = { f: ds.reduce((a, d) => a + (tamFid(d) || 0), 0), i: i.base, c: cs.reduce((a, d) => a + (num(d.tamanho_base) || 0), 0) };
+  base.total = base.f + base.i + base.c;
+  return { f, i, c, z, ds, is, cs, zs, base, enviados: f.enviados + i.env + c.env + z.enviados, respostas: f.respostas + i.respostas + c.respostas + z.respostas, orcamentos: f.pedidos + i.orcamentos + c.orcamentos + z.orcamentos };
 }
 /* Meses que têm algum disparo, do mais recente para o mais antigo. */
 function mesesGeral() {
@@ -2668,6 +2673,7 @@ function telaGeral() {
         <h2 id="h-hero">Reativação de leads e geração de orçamentos para os fornecedores ${ajuda("Acompanhamento consolidado das quatro frentes: Reativação (leads que já cotaram), Institucional (disparos por segmento), Cold mail (carta por fornecedor) e ColdZap (WhatsApp do cold mail).")}</h2></div>
       <div class="hero-stats">
         ${hs("ti-stack-2", "Disparos e listas", nDisp, `${t.ds.length} reativação · ${t.is.length} institucional · ${t.cs.length} cold mail · ${t.zs.length} ColdZap`, cmp(nDisp, nAnt))}
+        ${hs("ti-database", `Tamanho das bases ${ajuda("Leads encontrados nas bases de todos os disparos, antes da limpeza. O ColdZap sai da base do Cold mail, por isso já está dentro dela.")}`, t.base.total, `${t.base.f} reativação · ${t.base.i} institucional · ${t.base.c} cold mail`, cmp(t.base.total, ant?.base.total))}
         ${hs("ti-send", "Mensagens enviadas", t.enviados, "e-mail e WhatsApp somados", cmp(t.enviados, ant?.enviados))}
         ${hs("ti-message-circle", "Respostas", t.respostas, `${br(pct(t.respostas, t.enviados))}% das enviadas`, cmp(t.respostas, ant?.respostas))}
         ${hs("ti-file-invoice", "Orçamentos gerados", t.orcamentos, t.respostas ? `${br(pct(t.orcamentos, t.respostas))}% das respostas` : "marcados nas listas", cmp(t.orcamentos, ant?.orcamentos), "destaque")}
