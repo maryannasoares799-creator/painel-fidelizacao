@@ -561,7 +561,7 @@ function telaFidForm(id, visaoPre) {
   if (!d) { cab("Disparo", ""); return `<div class="empty">Este disparo não existe mais. <button type="button" class="linkbtn" data-ir="inicio">Voltar para a Reativação</button></div>`; }
   if (!d.manual) { cab(d.nome, ""); return `<div class="empty">Este disparo tem a lista de leads: o envio, as respostas e os orçamentos são marcados na ficha dele. <button type="button" class="linkbtn" data-ir="disparo:${esc(d.id)}">Abrir o disparo</button></div>`; }
   const vs = visaoDe(d);
-  if (novo) d.nome = `Disparo ${state.disparos.filter((x) => x.pasta === d.pasta).length + 1}`;
+  if (novo) d.nome = `Disparo ${state.disparos.filter((x) => visaoDe(x) === "produto" && x.pasta === d.pasta).length + 1}`;
   cab(novo ? "Novo disparo" : `Editar · ${d.nome}`, novo ? "Registre o disparo e os números. Se ele ainda não saiu, lance só a data e a base; os números entram depois, em Editar disparo." : "Atualize a base, os números do BillionMail e o retorno de cada canal.");
   const bm = d.bm || {}; const e = d.retorno?.email || {}; const w = d.retorno?.whatsapp || {}; const zf = novo ? null : czDoFid(d.id);
   const dis = state.podeEditar ? "" : " disabled"; const nI = ' min="0" step="1" inputmode="numeric"';
@@ -571,7 +571,8 @@ function telaFidForm(id, visaoPre) {
   return `<form id="fidForm" class="form" data-id="${esc(id || "")}" novalidate>
     <fieldset><legend>Disparo</legend><div class="campos">
       <label class="campo" for="f_visao">Visão<select id="f_visao"${dis}>${Object.entries(VISOES).map(([k, v]) => `<option value="${k}"${vs === k ? " selected" : ""}>${v.nome}</option>`).join("")}</select></label>
-      <label class="campo" for="f_pasta" id="campoPasta"${vs === "necessidade" ? " hidden" : ""}>Produto<select id="f_pasta"${dis}>${pastas.map((x) => `<option value="${esc(x.id)}"${d.pasta === x.id ? " selected" : ""}>${esc(x.nome)}</option>`).join("")}</select></label>
+      <label class="campo" for="f_pasta" id="campoPasta"${vs === "necessidade" ? " hidden" : ""}>Produto<select id="f_pasta"${dis}>${pastas.map((x) => `<option value="${esc(x.id)}"${d.pasta === x.id ? " selected" : ""}>${esc(x.nome)}</option>`).join("")}<option value="__novo">Outro produto…</option></select></label>
+      <label class="campo" for="f_pasta_nova" id="campoPastaNova" hidden>Nome do produto<input type="text" id="f_pasta_nova" autocomplete="off" placeholder="ex.: Caixa plástica"${dis}></label>
       <label class="campo" for="f_segmento" id="campoSeg"${vs === "necessidade" ? "" : " hidden"}>Segmento<input type="text" id="f_segmento" list="fidSegList" value="${esc(d.segmento || "")}" autocomplete="off" placeholder="ex.: Bebidas"${dis}></label>
       <datalist id="fidSegList">${segs.map((x) => `<option value="${esc(x)}"></option>`).join("")}</datalist>
       ${f("nome", "Nome do disparo", "text", d.nome, ' required autocomplete="off"')}
@@ -609,6 +610,18 @@ function telaFidForm(id, visaoPre) {
     </div>
   </form>`;
 }
+/* Produto novo da Reativação Por produto: vira uma pasta (sem estratégia, que entra depois). Se já existir uma com o mesmo nome, usa ela. */
+async function criarPasta(nome) {
+  const limpo = nome.replace(/\s+/g, " ").trim();
+  const ja = state.pastas.find((x) => String(x.nome || "").trim().toLowerCase() === limpo.toLowerCase()); if (ja) return ja.id;
+  const slug = limpo.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 40) || "produto";
+  let id = "p-" + slug; let i = 2; while (state.pastas.some((x) => x.id === id)) id = `p-${slug}-${i++}`;
+  const ordem = Math.max(0, ...state.pastas.map((x) => +x.ordem || 0)) + 1;
+  const doc = { nome: maiuscula(limpo), ordem, criado_em: new Date().toISOString() };
+  await db.collection("pastas").doc(id).set(doc);
+  state.pastas.push({ id, ...doc });
+  return id;
+}
 async function salvarFid(form) {
   if (!db || !state.podeEditar) return;
   const msg = $("formMsg"); const aviso = (t, e) => { msg.textContent = t; msg.classList.toggle("err", !!e); };
@@ -617,6 +630,7 @@ async function salvarFid(form) {
   const pc = (k) => { const x = v(k).replace("%", "").replace(",", "."); return x === "" || isNaN(+x) ? null : Math.min(100, Math.max(0, Math.round(+x * 100) / 100)); };
   const visao = v("visao") === "necessidade" ? "necessidade" : "produto";
   if (visao === "produto" && !v("pasta")) return aviso("Escolha o produto do disparo.", true);
+  if (visao === "produto" && v("pasta") === "__novo" && !v("pasta_nova")) { aviso("Escreva o nome do produto.", true); $("f_pasta_nova").focus(); return; }
   if (!v("nome")) { aviso("Dê um nome ao disparo (ex.: Disparo 2).", true); $("f_nome").focus(); return; }
   if (visao === "necessidade" && !v("segmento")) { aviso("Informe o segmento da base.", true); $("f_segmento").focus(); return; }
   if (v("periodo_inicio") && v("periodo_fim") && v("periodo_inicio") > v("periodo_fim")) { aviso("A data inicial das cotações da base está depois da data final.", true); $("f_periodo_inicio").focus(); return; }
@@ -634,6 +648,7 @@ async function salvarFid(form) {
   };
   const btn = $("fidSalvar"); if (btn) btn.disabled = true;
   try {
+    if (visao === "produto" && dados.pasta === "__novo") dados.pasta = await criarPasta(v("pasta_nova"));
     let did = form.dataset.id;
     if (did) await db.collection("disparos").doc(did).update(dados);
     else { did = "fd-" + Date.now().toString(36); await db.collection("disparos").doc(did).set({ ...dados, criado_em: agora }); }
@@ -2164,13 +2179,20 @@ const IA_REGRAS_REAT = (k) => [
   "- WhatsApp só para a classe A (conta recorrente), uns 10 leads com celular; a classe A sem celular recebe e-mail personalizado. O resto vai pelo BillionMail.",
   "- Antes de disparar: teste no Mail-Tester, com nota 9 ou mais.",
 ];
+/* Alvos do pedido: "Outro" (produto ou segmento que o painel ainda não tem) vem primeiro; depois os produtos
+   e segmentos do painel, com ou sem estratégia cadastrada. */
 function alvosReativacao(k) {
   const ps = [...state.pastas].sort((a, b) => (a.ordem ?? 99) - (b.ordem ?? 99));
-  if (k === "produto") return ps.filter((p) => p.estrategia?.length).map((p) => ({ p, rot: p.nome }));
+  if (k === "produto") return [{ outro: true, rot: "Outro produto (escreva qual no pedido)" },
+    ...ps.map((p) => ({ p, rot: p.nome + (p.estrategia?.length ? "" : " (sem estratégia no painel)") }))];
   const multi = ps.filter((p) => p.necessidade?.length).length > 1;
   const alvos = ps.flatMap((p) => (p.necessidade || []).map((g) => ({ p, g, seg: g.geral ? "Qualquer segmento" : g.segmento,
     rot: `${g.geral ? `Qualquer segmento (quem cotou ${p.nome.toLowerCase()})` : g.segmento}${multi ? " · " + p.nome : ""}` })));
-  return [...alvos.filter((a) => !a.g.geral).sort((a, b) => a.rot.localeCompare(b.rot)), ...alvos.filter((a) => a.g.geral)];
+  const igual = (x, y) => String(x || "").trim().toLowerCase() === String(y || "").trim().toLowerCase();
+  const soDisparo = [...new Set(state.disparos.filter((d) => visaoDe(d) === "necessidade" && d.segmento && !alvos.some((a) => igual(a.seg, d.segmento))).map((d) => d.segmento.trim()))]
+    .map((seg) => ({ seg, rot: `${seg} (sem estratégia no painel)` }));
+  return [{ outro: true, rot: "Outro segmento (escreva qual no pedido)" },
+    ...[...alvos.filter((a) => !a.g.geral), ...soDisparo].sort((a, b) => a.rot.localeCompare(b.rot)), ...alvos.filter((a) => a.g.geral)];
 }
 function linhaDisparoReat(d) {
   const m = metricasDisparo(d).geral; const p = pastaDe(d);
@@ -2186,39 +2208,56 @@ function linhaDisparoReat(d) {
   return "- " + partes.join(" · ");
 }
 function pedidoReativacao(k, a) {
-  if (!a) return "Ainda não há estratégia cadastrada (o que oferecer) para esta visão. Cadastre a estratégia do produto ou do segmento antes de pedir o disparo.";
-  const v = VISOES[k]; const nomeAlvo = k === "produto" ? a.p.nome : a.seg;
+  if (!a) return "Escolha o produto ou o segmento do disparo.";
+  const v = VISOES[k]; const prod = k === "produto";
+  const nomeAlvo = a.outro ? (prod ? "[qual produto]" : "[qual segmento]") : prod ? a.p.nome : a.seg;
+  const semEst = a.outro || (prod ? !a.p.estrategia?.length : !a.g);
+  const igual = (x, y) => String(x || "").trim().toLowerCase() === String(y || "").trim().toLowerCase();
   const porData = (x, y) => (x.data || "").localeCompare(y.data || "");
-  const doAlvo = state.disparos.filter((d) => visaoDe(d) === k && (k === "produto" ? d.pasta === a.p.id : String(d.segmento || "") === a.seg)).sort(porData);
-  const ult = doAlvo[doAlvo.length - 1];
+  const daVisao = state.disparos.filter((d) => visaoDe(d) === k).sort(porData);
+  const doAlvo = a.outro ? [] : daVisao.filter((d) => (prod ? d.pasta === a.p.id : igual(d.segmento, a.seg)));
+  const ult = (a.outro ? daVisao : doAlvo).filter((d) => d.carta_texto).pop();
   const lim = (() => { const d = new Date(); d.setDate(d.getDate() - 30); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; })();
   const recentes = state.disparos.filter((d) => (d.data || "") >= lim && !doAlvo.includes(d)).sort(porData);
   const cms = [...new Map(state.cm.filter((d) => (d.data_disparo || "") >= lim && d.data_disparo <= hojeLocal())
     .sort((x, y) => (x.data_disparo || "").localeCompare(y.data_disparo || ""))
     .map((d) => [String(d.empresa || "").trim().toLowerCase(), `${String(d.empresa || "").trim()} (${fmtData(d.data_disparo)})`])).values()];
   const rems = [...new Set([...state.disparos].sort((x, y) => porData(y, x)).map((d) => d.remetente).filter(Boolean))].slice(0, 3);
-  const igual = (x, y) => String(x || "").trim().toLowerCase() === String(y || "").trim().toLowerCase();
-  const oferta = k === "produto"
+  const montar = prod
+    ? ["Este produto ainda não tem estratégia no painel. Antes de puxar a base:",
+      "1. No catálogo do Metabase, liste os produtos da família, com quantas cotações cada um teve nos últimos 12 meses. Separe o que é o produto do que só tem o nome parecido (no Pallets, porta-pallet, paleteira e capa ficaram de fora).",
+      "2. Proponha o que oferecer no formato da Estratégia: para cada tipo que o lead pode ter cotado, as outras opções do mesmo produto (tipos, materiais, medidas, compra ou locação), sem o tipo cotado. Só o que a plataforma tem.",
+      "3. Espere a minha aprovação antes de seguir. No resumo final, traga a estratégia aprovada, para ela entrar no painel."]
+    : ["Este segmento ainda não tem estratégia no painel. Antes de puxar a base:",
+      "1. Defina a expressão para achar o segmento pelo nome da empresa e mostre exemplos de empresas que entram e de nomes que entrariam por engano.",
+      "2. Levante no Metabase o que o segmento mais cotou nos últimos 24 meses, comparado com a média da plataforma (quantas vezes acima), e proponha de 3 a 4 categorias para a carta.",
+      "3. Espere a minha aprovação antes de seguir. No resumo final, traga a estratégia aprovada, para ela entrar no painel."];
+  const montarGeral = prod
+    ? ["Este produto ainda não tem estratégia no painel. Proponha, para cada tipo que o lead pode ter cotado, as outras opções do mesmo produto (tipos, materiais, medidas, compra ou locação), sem o tipo cotado, e espere a minha aprovação antes das cartas."]
+    : ["Este segmento ainda não tem estratégia no painel. Proponha de 3 a 4 categorias do que esse tipo de empresa costuma comprar para a operação e espere a minha aprovação antes das cartas."];
+  const oferta = semEst ? naIA(montar, montarGeral) : prod
     ? [`Se o lead cotou ${a.p.nome.toLowerCase()}, oferecer:`, ...a.p.estrategia.map((e) => `- ${e.linha}: ${maiuscula(e.oferta)}${e.dado ? ` (${e.dado})` : ""}`), ...(a.p.estrategia_nota ? [`Nota da análise: ${a.p.estrategia_nota}`] : [])]
     : [...(a.g.itens || []).map((e) => `- ${e.linha}${e.oferta && !igual(e.oferta, e.linha) ? ": " + e.oferta : ""}${e.dado ? ` (${e.dado})` : ""}`),
       ...(a.g.nota ? [`Nota da análise: ${a.g.nota}`] : []), ...(a.g.evitar ? [`Não oferecer: ${a.g.evitar}`] : []),
       "O número com \"x\" diz quantas vezes o segmento cota o item acima da média da plataforma; \"leads\" é quantos já cotaram."];
+  const anteriores = a.outro
+    ? [`DISPAROS ${v.nome.toUpperCase()} JÁ FEITOS (confira se este ${prod ? "produto" : "segmento"} já teve algum)`, ...(daVisao.length ? daVisao.map(linhaDisparoReat) : ["Nenhum ainda."])]
+    : [`DISPAROS ANTERIORES ${prod ? "DESTE PRODUTO" : "DESTE SEGMENTO"}`, ...(doAlvo.length ? doAlvo.map(linhaDisparoReat) : ["Primeiro disparo."])];
   return [
     naIA(`Monte um disparo de Reativação ${v.nome.toLowerCase()} · ${nomeAlvo}, com o guia de Reativação da skill de cold mail do time (references/reativacao.md).`,
       `Escreva as cartas de um disparo de Reativação ${v.nome.toLowerCase()} · ${nomeAlvo}, seguindo as regras do time que estão neste pedido.`), "",
     ...naIA([], [IA_CONTEXTO_REAT, ""]),
     "DISPARO",
     `Visão: ${v.nome}. Base: ${v.base} Oferta: ${v.oferta}`,
-    `${k === "produto" ? "Produto" : "Segmento"}: ${nomeAlvo}${k === "necessidade" && a.g.geral ? ` (quem cotou ${a.p.nome.toLowerCase()})` : ""}`,
-    `Disparo: ${doAlvo.length + 1}º ${k === "produto" ? "deste produto" : "deste segmento"}`,
+    `${prod ? "Produto" : "Segmento"}: ${nomeAlvo}${!prod && a.g?.geral ? ` (quem cotou ${a.p.nome.toLowerCase()})` : ""}`,
+    a.outro ? `Disparo: [1º, se este ${prod ? "produto" : "segmento"} nunca teve disparo]` : `Disparo: ${doAlvo.length + 1}º ${prod ? "deste produto" : "deste segmento"}`,
     "Período da base: [cotações de … até …; o padrão é os últimos 12 meses]",
     `Remetente: [confirmar${rems.length ? "; os últimos disparos saíram de " + rems.join(", ") : ""}]`,
     "Data do envio: [preencher]",
     "Quem envia o WhatsApp: [preencher]", "",
-    "O QUE OFERECER (Estratégia do painel)", ...oferta, "",
-    `DISPAROS ANTERIORES ${k === "produto" ? "DESTE PRODUTO" : "DESTE SEGMENTO"}`,
-    ...(doAlvo.length ? doAlvo.map(linhaDisparoReat) : ["Primeiro disparo."]),
-    ...(ult?.carta_texto ? ["", "CARTA DO ÚLTIMO DISPARO (para variar a estrutura e não repetir frases)", String(ult.carta_texto).trim()] : []), "",
+    semEst ? "O QUE OFERECER (ainda sem estratégia no painel)" : "O QUE OFERECER (Estratégia do painel)", ...oferta, "",
+    ...anteriores,
+    ...(ult?.carta_texto ? ["", a.outro ? `CARTA DO ÚLTIMO DISPARO ${v.nome.toUpperCase()} (modelo aprovado; varie a estrutura)` : "CARTA DO ÚLTIMO DISPARO (para variar a estrutura e não repetir frases)", String(ult.carta_texto).trim()] : []), "",
     "OUTROS DISPAROS DOS ÚLTIMOS 30 DIAS (tire da base quem já recebeu)",
     ...(recentes.length ? recentes.map(linhaDisparoReat) : ["- Nenhum outro disparo de Reativação."]),
     ...(cms.length ? [`- Cold mail: ${cms.join(" · ")}`] : []),
@@ -2226,11 +2265,12 @@ function pedidoReativacao(k, a) {
       "As bases desses disparos ficam no painel (Abrir a base) e nas pastas de cada fornecedor."), "",
     "REGRAS DO TIME PARA A REATIVAÇÃO", ...IA_REGRAS_REAT(k), "",
     "O QUE EU PRECISO",
-    ...naIA(["1. A base do Metabase limpa e classificada (A, B, C e Fora), com um resumo curto de quantos ficaram e por quê.",
+    ...naIA([...(semEst ? ["0. A proposta do que oferecer, para eu aprovar antes da base."] : []),
+      "1. A base do Metabase limpa e classificada (A, B, C e Fora), com um resumo curto de quantos ficaram e por quê.",
       "2. As três opções de carta e, com a escolhida, o HTML para o BillionMail e 2 ou 3 assuntos.",
       "3. Os arquivos: BillionMail, WhatsApp (classe A), base completa e removidos.",
-      "4. A ficha para lançar no painel: Novo disparo (com o período da base) e Subir a lista do WhatsApp."],
-    ["1. As três opções de carta, recomendando uma com nota.", "2. 2 ou 3 sugestões de assunto para a escolhida.", "3. A mensagem de WhatsApp para os leads da classe A, curta e em blocos."]),
+      `4. A ficha para lançar no painel: Novo disparo (com o período da base${prod && semEst ? "; em Produto, escolha Outro produto e escreva o nome" : ""}) e Subir a lista do WhatsApp.`],
+    [...(semEst ? ["0. A proposta do que oferecer, para eu aprovar antes das cartas."] : []), "1. As três opções de carta, recomendando uma com nota.", "2. 2 ou 3 sugestões de assunto para a escolhida.", "3. A mensagem de WhatsApp para os leads da classe A, curta e em blocos."]),
   ].join("\n");
 }
 let pedidoAtual = null;
@@ -3362,7 +3402,9 @@ document.addEventListener("change", (ev) => {
   if (el.id === "czMes") { state.czMes = el.value; return render(); }
   if (el.id === "fidMes") { state.fidMes = el.value; return render(); }
   if (el.id === "geralMes") { state.geralMes = el.value; return render(); }
-  if (el.id === "f_visao") { const c = $("campoSeg"); if (c) c.hidden = el.value !== "necessidade"; const cp = $("campoPasta"); if (cp) cp.hidden = el.value === "necessidade"; fidBasesVivo(); return; }
+  if (el.id === "f_visao") { const c = $("campoSeg"); if (c) c.hidden = el.value !== "necessidade"; const cp = $("campoPasta"); if (cp) cp.hidden = el.value === "necessidade"; const cn = $("campoPastaNova"); if (cn) cn.hidden = el.value === "necessidade" || $("f_pasta")?.value !== "__novo"; fidBasesVivo(); return; }
+  if (el.id === "f_pasta") { const cn = $("campoPastaNova"); if (cn) { cn.hidden = el.value !== "__novo"; if (!cn.hidden) $("f_pasta_nova")?.focus(); }
+    const nm = $("f_nome"); if (nm && !$("fidForm")?.dataset.id && /^Disparo \d+$/.test(nm.value.trim())) nm.value = `Disparo ${state.disparos.filter((x) => visaoDe(x) === "produto" && x.pasta === el.value).length + 1}`; }
   if (["f_pasta", "f_periodo_inicio", "f_periodo_fim"].includes(el.id)) return fidBasesVivo();
   if (el.dataset.bm) return salvarBm(el);
   if (el.dataset.ret) return salvarRet(el);
