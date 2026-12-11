@@ -1133,7 +1133,7 @@ function blocoCzLeads(d) {
       <td>${linkWa(l.numero, l.mensagem)}</td>
       <td><select data-cf="envio" id="czenv-${esc(l._id)}" class="env-${en}" aria-label="Envio"${dis}>${Object.entries(ENVIO).map(([k, v]) => `<option value="${k}"${k === en ? " selected" : ""}>${v}</option>`).join("")}</select></td>
       <td><select data-cf="status" id="czst-${esc(l._id)}" class="st-${st}" aria-label="Resposta"${dis}>${Object.entries(STATUS).map(([k, v]) => `<option value="${k}"${k === st ? " selected" : ""}>${v}</option>`).join("")}</select></td>
-      <td><label class="check"><input type="checkbox" data-cf="orcamento" id="czped-${esc(l._id)}"${l.orcamento ? " checked" : ""}${dis}> Sim</label>${l.orcamento ? `<input type="text" class="orc-id" data-cf="orc_id" id="czorc-${esc(l._id)}" value="${esc(l.orc_id || idDoLead(l))}" placeholder="Nº do orçamento" title="Mais de um orçamento: anote todos os números, separados por espaço (ex.: #81946 #81945). Cada número conta um orçamento." aria-label="Número do orçamento (mais de um: separe por espaço)"${dis}>` : ""}</td>
+      <td><label class="check"><input type="checkbox" data-cf="orcamento" id="czped-${esc(l._id)}"${l.orcamento ? " checked" : ""}${dis}> Sim</label>${l.orcamento ? `<label class="orc-qtd" title="Quantos orçamentos este lead gerou">Qtd.<input type="number" min="1" step="1" inputmode="numeric" data-cf="orc_qtd" id="czqtd-${esc(l._id)}" value="${nOrcLead(l)}" aria-label="Quantidade de orçamentos deste lead"${dis}></label><input type="text" class="orc-id" data-cf="orc_id" id="czorc-${esc(l._id)}" value="${esc(l.orc_id || idDoLead(l))}" placeholder="Nº (opcional)" title="Número do orçamento, se tiver. Mais de um: separe por espaço (ex.: #81946 #81945)." aria-label="Número do orçamento, opcional (mais de um: separe por espaço)"${dis}>` : ""}</td>
       <td><input type="text" class="obs" data-cf="obs" id="czobs-${esc(l._id)}" value="${esc(l.obs || "")}" placeholder="Anotação"${dis}></td></tr>`;
   }).join("");
   return `<div class="bloco" id="czLeads">
@@ -1800,8 +1800,8 @@ const mailChave = (s) => String(s ?? "").trim().toLowerCase();
 const idsDe = (txt) => [...new Set(String(txt ?? "").split(/\D+/).filter(Boolean))];
 const idsDoLead = (l) => { const v = idsDe(l.orc_id); return v.length ? v : /^\s*#?\s*\d{4,8}\s*$/.test(l.obs || "") ? [soDig(l.obs)] : []; };
 const idDoLead = (l) => idsDoLead(l).join(" ");
-/* Orçamentos do lead: um por número anotado; marcado sem número conta 1. */
-const nOrcLead = (l) => (l.orcamento ? Math.max(1, idsDoLead(l).length) : 0);
+/* Orçamentos do lead: a quantidade informada no campo Qtd. (orc_qtd), nunca menos que os números anotados; marcado sem nada conta 1. */
+const nOrcLead = (l) => (l.orcamento ? Math.max(num(l.orc_qtd) || 1, idsDoLead(l).length) : 0);
 const idtEmail = (o, envio) => { const d = state.cm.find((x) => x.id === envio); const f = d ? null : state.disparos.find((x) => x.id === envio);
   return { ref: "orc:" + (o._id || ""), grupo: "cm:" + envio, ids: idsDe(o.id_orcamento), mail: mailChave(o.email), tel: telChave(o.telefone),
     onde: `${String(d?.empresa || (f && fidOrcNome(f)) || o.fornecedor || "").trim() || "outro envio"}, ${o.canal === "whatsapp" ? "WhatsApp" : "e-mail"}${o.data ? ", " + fmtData(diaDe(o.data)) : ""}` }; };
@@ -1848,7 +1848,7 @@ function orcTodos() {
       origem: d ? `${baseNome(d)}${d.data_disparo ? " · disparo em " + fmtData(d.data_disparo) : ""}` : "", ...det }; });
   const wa = state.czOk ? state.czLeads.filter((l) => l.orcamento).flatMap((l) => { const z = czListaPorId(l.disparo); const reat = !!z?.fid_disparo;
     const ids = idsDoLead(l);
-    return (ids.length ? ids : [""]).map((num, j) => ({ id: l._id + (j ? "-" + j : ""), canal: "whatsapp", reat, data: diaDe(l.orcamento_em || l.respondido_em || l.enviado_em || z?.data), fornecedor: String(z?.empresa || "").trim(), ir: z ? czIr(z) : "",
+    return Array.from({ length: nOrcLead(l) }, (_, j) => ids[j] || "").map((num, j) => ({ id: l._id + (j ? "-" + j : ""), canal: "whatsapp", reat, data: diaDe(l.orcamento_em || l.respondido_em || l.enviado_em || z?.data), fornecedor: String(z?.empresa || "").trim(), ir: z ? czIr(z) : "",
       origem: reat ? `disparo da Reativação${z.data ? " · " + fmtData(z.data) : ""}` : z?.data ? "lista de " + fmtData(z.data) : "lista do ColdZap", id_orcamento: num, produto: z?.produto || "",
       comprador: l.nome, empresa: l.empresa, email: l.email, telefone: l.celular, regiao: "", perfil: "" })); }) : [];
   return [...em, ...wa].sort((a, b) => (b.data || "").localeCompare(a.data || "") || a.fornecedor.localeCompare(b.fornecedor));
@@ -2540,7 +2540,7 @@ const GUIA_PAINEL = [
     { ic: "ti-file-invoice", titulo: "Orçamentos", serve: "Registrar o orçamento gerado e ver todos juntos, do e-mail e do WhatsApp.", ir: "orcamentos", rotIr: "Abrir os Orçamentos", soOperador: true, passos: [
       "No envio do fornecedor, <b>Registrar orçamento</b>: um por lead. Dica: cole a linha da planilha no campo Data e o painel preenche o resto.",
       "No disparo da Reativação, o bloco <b>Orçamentos do e-mail</b> faz o mesmo para os orçamentos que vieram do e-mail.",
-      "O <b>Canal</b> do orçamento fica em E-mail. Use WhatsApp só quando o pedido veio pelo WhatsApp e o fornecedor não tem lista no ColdZap. Com lista, marque o orçamento no lead e anote o número dele; se o lead gerou mais de um, anote todos, separados por espaço (cada número conta um orçamento).",
+      "O <b>Canal</b> do orçamento fica em E-mail. Use WhatsApp só quando o pedido veio pelo WhatsApp e o fornecedor não tem lista no ColdZap. Com lista, marque o orçamento no lead e, se ele gerou mais de um, mude a <b>Qtd.</b> O número do orçamento é opcional (mais de um: separe por espaço).",
       "Ao salvar, o painel avisa se o mesmo ID ou o mesmo comprador já tem orçamento em outro envio ou lista. Se for outro pedido, confirme; se for o mesmo, cancele.",
       "Em <b>Painel › Orçamentos</b>, todos aparecem juntos, do e-mail e do WhatsApp, com filtro por mês e canal e busca por fornecedor ou comprador.",
       "O detalhe do orçamento só aparece para quem opera, porque tem os contatos do comprador."] },
@@ -2886,7 +2886,7 @@ function atualizar() {
   if ((r.tipo === "fid-novo" || r.tipo === "fid-editar") && $("fidForm")) return;
   if ((r.tipo === "cz-nova" || r.tipo === "cz-editar" || r.tipo === "fidzap") && $("czForm")) return;
   if (r.tipo === "disparo" && fidOrcSujo()) return orcBlocoVivo();
-  if (a.startsWith("obs-") || a.startsWith("czobs-") || a.startsWith("czorc-")) return;
+  if (a.startsWith("obs-") || a.startsWith("czobs-") || a.startsWith("czorc-") || a.startsWith("czqtd-")) return;
   if (a === "busca") return renderLeadsSomente();
   if (a === "czbusca") return renderCzLeads();
   if (a === "cmBusca") return renderCmLista();
@@ -3368,14 +3368,18 @@ document.addEventListener("change", (ev) => {
   if (el.dataset.ret) return salvarRet(el);
   const trz = el.closest("tr[data-cz]");
   if (trz && el.dataset.cf && el.dataset.cf !== "obs") {
-    const valor = el.type === "checkbox" ? el.checked : el.dataset.cf === "orc_id" ? el.value.trim() : el.value;
+    const valor = el.type === "checkbox" ? el.checked : el.dataset.cf === "orc_id" ? el.value.trim()
+      : el.dataset.cf === "orc_qtd" ? (el.value === "" ? null : Math.max(1, Math.round(+el.value) || 1)) : el.value;
     if ((el.dataset.cf === "orcamento" && valor) || (el.dataset.cf === "orc_id" && soDig(valor))) {
       const l = state.czLeads.find((x) => x._id === trz.dataset.cz);
       if (l && !czSemRepetido(l, el.dataset.cf === "orc_id" ? valor : "")) { if (el.type === "checkbox") el.checked = false; else el.value = l.orc_id || idDoLead(l); return; }
     }
     if (el.dataset.cf === "status") el.className = "st-" + valor;
     if (el.dataset.cf === "envio") el.className = "env-" + valor;
-    return salvarCz(trz.dataset.cz, el.dataset.cf, valor, el);
+    return salvarCz(trz.dataset.cz, el.dataset.cf, valor, el).then(() => {
+      const l = state.czLeads.find((x) => x._id === trz.dataset.cz); const q = trz.querySelector('[data-cf="orc_qtd"]');
+      if (l && q && (el.dataset.cf === "orc_qtd" || el.dataset.cf === "orc_id")) q.value = nOrcLead(l);
+    });
   }
   const tr = el.closest("tr[data-id]"); if (!tr || !el.dataset.f || el.dataset.f === "obs") return;
   const valor = el.type === "checkbox" ? el.checked : el.value;
