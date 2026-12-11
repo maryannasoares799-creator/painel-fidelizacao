@@ -508,10 +508,10 @@ async function salvarFidOrc(form) {
   const msg = $("fidOrcMsg"); const aviso = (t, e) => { if (msg) { msg.textContent = t; msg.classList.toggle("err", !!e); } };
   const orcs = orcDoForm(); const tirar = (form.dataset.orcTirar || "").split(",").filter(Boolean);
   if (!orcs.length && !tirar.length) return aviso("Adicione um orçamento antes de salvar.", true);
-  const repet = cmRepetidos(orcs, id, tirar);
+  const repet = cmRepetidos(orcs, id, tirar, czDoFid(id)?.id);
   if (repet.length && !confirmaRepetido(repet)) return aviso("Nada foi salvo. Confira o orçamento que pode estar repetido.", true);
   const agora = new Date().toISOString(); const btn = $("fidOrcSalvar"); if (btn) btn.disabled = true;
-  const atual = num(d.retorno?.email?.pedidos) || 0; const nOrc = Math.max(atual, orcs.length);
+  const atual = num(d.retorno?.email?.pedidos) || 0; const nOrc = Math.max(atual, orcs.filter((o) => o.canal !== "whatsapp").length);
   try {
     const lote = db.batch(); const salvos = [];
     orcs.forEach((o, j) => {
@@ -734,7 +734,7 @@ function funilEmail(d, me) {
 
 /* Respostas e orçamentos do e-mail digitados no funil (disparo lançado no painel). O total de orçamentos nunca fica
    abaixo dos orçamentos registrados no bloco "Orçamentos do e-mail". */
-const fidPedidos = (id, v) => { const nDet = id ? orcsDoEnvio(id).length : 0; return nDet && (v ?? 0) < nDet ? nDet : v; };
+const fidPedidos = (id, v) => { const nDet = id ? orcsEmailDoEnvio(id).length : 0; return nDet && (v ?? 0) < nDet ? nDet : v; };
 async function salvarRet(el) {
   const id = el.dataset.disparo; const d = state.disparos.find((x) => x.id === id); if (!d || !db || !state.podeEditar) return;
   const k = el.dataset.ret === "pedidos" ? "pedidos" : "respostas";
@@ -1782,6 +1782,8 @@ const ORC_CANAL = [["", "E-mail"], ["whatsapp", "WhatsApp"]];
 const orcCanalSel = (v, extra) => `<select${extra}>${ORC_CANAL.map(([k, rot]) => `<option value="${k}"${(v || "") === k ? " selected" : ""}>${rot}</option>`).join("")}</select>`;
 const orcCanalTag = (v) => (v === "whatsapp" ? `<span class="tag whatsapp">WhatsApp</span>` : `<span class="tag email">E-mail</span>`);
 const orcsDoEnvio = (id) => (state.orcs || []).filter((o) => id && o.envio === id).sort((a, b) => (a.data || "").localeCompare(b.data || ""));
+/* Reativação: só os orçamentos de canal E-mail do bloco contam no número do e-mail; os de canal WhatsApp contam pela Lista do WhatsApp. */
+const orcsEmailDoEnvio = (id) => orcsDoEnvio(id).filter((o) => o.canal !== "whatsapp");
 const orcLinha = (o = {}) => `<div class="orc-linha" data-orc="${esc(o._id || "")}"><div class="campos">${ORC_CAMPOS.map(([k, rot, tipo]) =>
   tipo === "canal" ? `<label class="campo">${rot}${orcCanalSel(o[k], ` data-oc="${k}"`)}</label>`
   : `<label class="campo">${rot}<input type="${tipo}" data-oc="${k}" value="${esc(o[k] ?? "")}"${k === "perfil" ? ' list="orcPerfis"' : k === "regiao" ? ' list="orcRegioes"' : ""} autocomplete="off"></label>`).join("")}</div>
@@ -1793,7 +1795,7 @@ function orcBloco(envioId, reat) {
   const pronto = !!state.carregado.orc;
   return `<div class="orc-bloco" data-envio="${esc(envioId || "")}" data-orc-pronto="${pronto ? 1 : 0}"><div class="orc-cab"><b><i class="ti ti-file-invoice" aria-hidden="true"></i>Detalhe dos orçamentos</b>
       <span class="note">Um por lead. Dica: copie a linha da planilha (Data, ID, Produto/Serviço…) e cole no campo Data, que o painel preenche os outros campos. Ao salvar, o número de Orçamentos acompanha a lista.</span>
-      <span class="note">${reat ? "Canal: deixe E-mail. Os orçamentos do WhatsApp deste disparo são marcados na Lista do WhatsApp, mais abaixo." : "Canal: deixe E-mail. Use WhatsApp só quando o pedido veio pelo WhatsApp e o fornecedor não tem lista no ColdZap (com lista, marque o lead lá)."}</span></div>
+      <span class="note">${reat ? "Canal: E-mail para o que veio pelo e-mail. Pode registrar aqui também um orçamento do WhatsApp, para guardar os detalhes: escolha o canal WhatsApp e marque o lead na Lista do WhatsApp, mais abaixo. Ele conta uma vez só." : "Canal: deixe E-mail. Use WhatsApp só quando o pedido veio pelo WhatsApp e o fornecedor não tem lista no ColdZap (com lista, marque o lead lá)."}</span></div>
     ${!pronto && envioId ? `<p class="note orc-carregando"><i class="ti ti-loader-2" aria-hidden="true"></i> Carregando os orçamentos deste ${reat ? "disparo" : "envio"}…</p>` : ""}
     <div id="orcLinhas" class="orc-linhas">${orcsDoEnvio(envioId).map(orcLinha).join("")}</div>
     <button type="button" class="btn secundario" style="justify-self:start" data-orc-add="1"><i class="ti ti-plus" aria-hidden="true"></i>Adicionar orçamento</button>
@@ -1865,7 +1867,7 @@ function orcRepetidos(novo, outros) {
 }
 const confirmaRepetido = (itens) => window.confirm(`Pode ser orçamento repetido:\n\n${itens.map(([quem, achou]) => `• ${quem}: já está em ${achou.map((a) => `${a.onde} (${a.motivo})`).join("; ")}.`).join("\n")}\n\nSe for outro orçamento, clique em OK para salvar.\nSe for o mesmo, clique em Cancelar.`);
 /* Envio do Cold mail: confere só as linhas novas ou com ID, e-mail ou telefone mudados. */
-function cmRepetidos(orcs, envioId, tirar) {
+function cmRepetidos(orcs, envioId, tirar, lista = "") {
   const g = envioId || "novo";
   const daqui = orcs.map((o, j) => ({ ...idtEmail(o, g), ref: o._id ? "orc:" + o._id : "nova:" + j, onde: "outra linha deste envio" }));
   const outros = [...(state.orcs || []).filter((o) => o.envio !== envioId && !tirar.includes(o._id)).map((o) => idtEmail(o, o.envio)),
@@ -1873,14 +1875,15 @@ function cmRepetidos(orcs, envioId, tirar) {
   return orcs.map((o, j) => {
     const antes = o._id && (state.orcs || []).find((x) => x._id === o._id);
     if (antes && idsDe(antes.id_orcamento).join() === idsDe(o.id_orcamento).join() && mailChave(antes.email) === mailChave(o.email) && telChave(antes.telefone) === telChave(o.telefone)) return null;
-    const achou = orcRepetidos(daqui[j], outros);
+    const achou = orcRepetidos(daqui[j], lista && o.canal === "whatsapp" ? outros.filter((x) => x.grupo !== "cz:" + lista) : outros);
     return achou.length ? [o.id_orcamento ? "ID " + o.id_orcamento : o.comprador || o.email || "Orçamento sem ID", achou] : null;
   }).filter(Boolean);
 }
 /* Lead do ColdZap: ao marcar o orçamento ou digitar o número. */
 function czSemRepetido(l, idNovo) {
   const novo = { ...idtLead(l), ids: idsDe(idNovo).length ? idsDe(idNovo) : idsDoLead(l) };
-  const outros = [...(state.orcs || []).map((o) => idtEmail(o, o.envio)), ...state.czLeads.filter((x) => x.orcamento && x._id !== l._id).map(idtLead)];
+  const fid = czListaPorId(l.disparo)?.fid_disparo;
+  const outros = [...(state.orcs || []).filter((o) => !(fid && o.envio === fid && o.canal === "whatsapp")).map((o) => idtEmail(o, o.envio)), ...state.czLeads.filter((x) => x.orcamento && x._id !== l._id).map(idtLead)];
   const achou = orcRepetidos(novo, outros);
   return !achou.length || confirmaRepetido([[l.empresa || l.nome || "Este lead", achou]]);
 }
@@ -1891,9 +1894,11 @@ function orcTodos() {
       origem: `disparo da Reativação${f.data ? " · " + fmtData(f.data) : ""}`, ...det };
     return { id: o._id, canal: o.canal === "whatsapp" ? "whatsapp" : "email", doEnvio: true, data: diaDe(o.data), fornecedor: String(d?.empresa || o.fornecedor || "").trim(), ir: d ? "cmf:" + chaveCm(d) : "",
       origem: d ? `${baseNome(d)}${d.data_disparo ? " · disparo em " + fmtData(d.data_disparo) : ""}` : "", ...det }; });
+  /* Mesmo orçamento no bloco do disparo e na Lista do WhatsApp: fica só a linha do bloco, que tem os detalhes. */
+  const noBloco = new Set((state.orcs || []).filter((o) => state.disparos.some((f) => f.id === o.envio)).flatMap((o) => idsDe(o.id_orcamento).map((i) => o.envio + "|" + i)));
   const wa = state.czOk ? state.czLeads.filter((l) => l.orcamento).flatMap((l) => { const z = czListaPorId(l.disparo); const reat = !!z?.fid_disparo;
     const ids = idsDoLead(l);
-    return Array.from({ length: nOrcLead(l) }, (_, j) => ids[j] || "").map((num, j) => ({ id: l._id + (j ? "-" + j : ""), canal: "whatsapp", reat, data: diaDe(l.orcamento_em || l.respondido_em || l.enviado_em || z?.data), fornecedor: String(z?.empresa || "").trim(), ir: z ? czIr(z) : "",
+    return Array.from({ length: nOrcLead(l) }, (_, j) => ids[j] || "").map((num, j) => [num, j]).filter(([num]) => !(reat && num && noBloco.has(z.fid_disparo + "|" + num))).map(([num, j]) => ({ id: l._id + (j ? "-" + j : ""), canal: "whatsapp", reat, data: diaDe(l.orcamento_em || l.respondido_em || l.enviado_em || z?.data), fornecedor: String(z?.empresa || "").trim(), ir: z ? czIr(z) : "",
       origem: reat ? `disparo da Reativação${z.data ? " · " + fmtData(z.data) : ""}` : z?.data ? "lista de " + fmtData(z.data) : "lista do ColdZap", id_orcamento: num, produto: z?.produto || "",
       comprador: l.nome, empresa: l.empresa, email: l.email, telefone: l.celular, regiao: "", perfil: "" })); }) : [];
   return [...em, ...wa].sort((a, b) => (b.data || "").localeCompare(a.data || "") || a.fornecedor.localeCompare(b.fornecedor));
