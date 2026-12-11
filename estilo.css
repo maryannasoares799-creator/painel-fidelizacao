@@ -57,7 +57,14 @@ p { margin: 0; }
   background: linear-gradient(135deg, #1c51a0 0%, #2a8fd8 100%); box-shadow: 0 0 0 1px rgba(255, 255, 255, .14) inset, 0 6px 18px -6px rgba(56, 189, 248, .7); }
 .marca b { display: block; font: 600 14.5px/1.2 var(--display); letter-spacing: -0.005em; }
 .marca span { display: block; font-size: 12px; color: var(--marinho-texto); }
-.menu { display: grid; gap: 2px; }
+/* Tela ampliada (zoom ou resolução): a lista do menu rola; a marca e o rodapé (tema, conta e Sair) ficam sempre à vista.
+   A margem negativa deixa a barrinha da página atual (left: -14px) dentro da área que rola. */
+.marca, .lateral-pe { flex: none; }
+.menu { display: grid; gap: 2px; align-content: start; flex: 1 1 auto; min-height: 0; overflow-y: auto; overflow-x: hidden; overscroll-behavior: contain;
+  margin: 0 -14px; padding: 0 14px; scrollbar-width: thin; scrollbar-color: rgba(255, 255, 255, .28) transparent; }
+.menu::-webkit-scrollbar { width: 6px; }
+.menu::-webkit-scrollbar-thumb { background: rgba(255, 255, 255, .28); border-radius: 6px; }
+.menu::-webkit-scrollbar-track { background: transparent; }
 .menu-rotulo { font: 500 10.5px var(--mono); letter-spacing: .12em; text-transform: uppercase; color: var(--marinho-texto); opacity: .7; padding: 14px 12px 6px; }
 .menu-rotulo:first-child { padding-top: 0; }
 /* divisórias entre as opções do menu */
@@ -721,7 +728,7 @@ input[type="checkbox"] { accent-color: var(--marinho-ativo); width: 16px; height
   .marca .logo { width: 30px; height: 30px; font-size: 17px; }
   .menu-rotulo, .menu-item .qtd, .aovivo { display: none; }
   .menu-grupo { display: contents; }
-  .menu { display: flex; gap: 4px; overflow-x: auto; flex: 1 1 100%; order: 3; scrollbar-width: none; }
+  .menu { display: flex; gap: 4px; overflow-x: auto; overflow-y: hidden; flex: 1 1 100%; order: 3; scrollbar-width: none; margin: 0; padding: 0; }
   .menu-item { width: auto; white-space: nowrap; padding: 7px 11px; }
   .menu-item[aria-current="page"]::before { left: 10px; right: 10px; top: auto; bottom: 0; width: auto; height: 2px; border-radius: 2px; }
   .lateral-pe { margin: 0 0 0 auto; }
