@@ -508,10 +508,16 @@ async function salvarFidOrc(form) {
   const msg = $("fidOrcMsg"); const aviso = (t, e) => { if (msg) { msg.textContent = t; msg.classList.toggle("err", !!e); } };
   const orcs = orcDoForm(); const tirar = (form.dataset.orcTirar || "").split(",").filter(Boolean);
   if (!orcs.length && !tirar.length) return aviso("Adicione um orçamento antes de salvar.", true);
-  const repet = cmRepetidos(orcs, id, tirar, czDoFid(id)?.id);
+  /* Número já marcado na Lista do WhatsApp deste disparo não fica como E-mail: contaria duas vezes. */
+  const zl = czDoFid(id); const naLista = new Set(zl && state.czOk ? state.czLeads.filter((l) => l.disparo === zl.id && l.orcamento).flatMap(idsDoLead) : []);
+  const emDobro = [...new Set(orcs.filter((o) => o.canal !== "whatsapp").flatMap((o) => idsDe(o.id_orcamento)).filter((i) => naLista.has(i)))];
+  if (emDobro.length) return aviso(`Nada foi salvo: ${emDobro.length > 1 ? "os orçamentos " + emDobro.join(", ") + " já estão marcados" : "o orçamento " + emDobro[0] + " já está marcado"} na Lista do WhatsApp deste disparo. Troque o Canal para WhatsApp, para contar uma vez só, ou tire a marcação na Lista.`, true);
+  const repet = cmRepetidos(orcs, id, tirar, zl?.id);
   if (repet.length && !confirmaRepetido(repet)) return aviso("Nada foi salvo. Confira o orçamento que pode estar repetido.", true);
   const agora = new Date().toISOString(); const btn = $("fidOrcSalvar"); if (btn) btn.disabled = true;
-  const atual = num(d.retorno?.email?.pedidos) || 0; const nOrc = Math.max(atual, orcs.filter((o) => o.canal !== "whatsapp").length);
+  /* Número do e-mail: sobe com os orçamentos de E-mail registrados e desce quando um sai do bloco ou vira WhatsApp. */
+  const atual = num(d.retorno?.email?.pedidos) || 0; const antes = orcsEmailDoEnvio(id).length; const depois = orcs.filter((o) => o.canal !== "whatsapp").length;
+  const nOrc = Math.max(depois, atual - Math.max(0, antes - depois));
   try {
     const lote = db.batch(); const salvos = [];
     orcs.forEach((o, j) => {
@@ -1795,7 +1801,7 @@ function orcBloco(envioId, reat) {
   const pronto = !!state.carregado.orc;
   return `<div class="orc-bloco" data-envio="${esc(envioId || "")}" data-orc-pronto="${pronto ? 1 : 0}"><div class="orc-cab"><b><i class="ti ti-file-invoice" aria-hidden="true"></i>Detalhe dos orçamentos</b>
       <span class="note">Um por lead. Dica: copie a linha da planilha (Data, ID, Produto/Serviço…) e cole no campo Data, que o painel preenche os outros campos. Ao salvar, o número de Orçamentos acompanha a lista.</span>
-      <span class="note">${reat ? "Canal: E-mail para o que veio pelo e-mail. Pode registrar aqui também um orçamento do WhatsApp, para guardar os detalhes: escolha o canal WhatsApp e marque o lead na Lista do WhatsApp, mais abaixo. Ele conta uma vez só." : "Canal: deixe E-mail. Use WhatsApp só quando o pedido veio pelo WhatsApp e o fornecedor não tem lista no ColdZap (com lista, marque o lead lá)."}</span></div>
+      <span class="note">${reat ? "Canal: E-mail para o que veio pelo e-mail. Pode registrar aqui também um orçamento do WhatsApp, para guardar os detalhes: escolha o canal WhatsApp e marque o lead na Lista do WhatsApp, mais abaixo. Ele conta uma vez só. Preencha sempre o ID: é por ele que o painel reconhece o mesmo orçamento no bloco e na Lista." : "Canal: deixe E-mail. Use WhatsApp só quando o pedido veio pelo WhatsApp e o fornecedor não tem lista no ColdZap (com lista, marque o lead lá)."}</span></div>
     ${!pronto && envioId ? `<p class="note orc-carregando"><i class="ti ti-loader-2" aria-hidden="true"></i> Carregando os orçamentos deste ${reat ? "disparo" : "envio"}…</p>` : ""}
     <div id="orcLinhas" class="orc-linhas">${orcsDoEnvio(envioId).map(orcLinha).join("")}</div>
     <button type="button" class="btn secundario" style="justify-self:start" data-orc-add="1"><i class="ti ti-plus" aria-hidden="true"></i>Adicionar orçamento</button>
@@ -1883,6 +1889,8 @@ function cmRepetidos(orcs, envioId, tirar, lista = "") {
 function czSemRepetido(l, idNovo) {
   const novo = { ...idtLead(l), ids: idsDe(idNovo).length ? idsDe(idNovo) : idsDoLead(l) };
   const fid = czListaPorId(l.disparo)?.fid_disparo;
+  if (fid) { const ids = novo.ids; const comoEmail = [...new Set((state.orcs || []).filter((o) => o.envio === fid && o.canal !== "whatsapp").flatMap((o) => idsDe(o.id_orcamento)).filter((i) => ids.includes(i)))];
+    if (comoEmail.length) { window.alert(`${comoEmail.length > 1 ? "Os orçamentos " + comoEmail.join(", ") + " estão registrados" : "O orçamento " + comoEmail[0] + " está registrado"} como E-mail em Orçamentos do e-mail deste disparo.\n\nSe veio pelo WhatsApp, troque o Canal para WhatsApp lá e depois marque aqui. Assim ele conta uma vez só.`); return false; } }
   const outros = [...(state.orcs || []).filter((o) => !(fid && o.envio === fid && o.canal === "whatsapp")).map((o) => idtEmail(o, o.envio)), ...state.czLeads.filter((x) => x.orcamento && x._id !== l._id).map(idtLead)];
   const achou = orcRepetidos(novo, outros);
   return !achou.length || confirmaRepetido([[l.empresa || l.nome || "Este lead", achou]]);
