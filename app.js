@@ -482,7 +482,7 @@ function telaFidManual(d, p) {
     ${secao("h-res", "ti-chart-bar", "Resultado", "E-mail e WhatsApp juntos", kpis(mm.geral))}
     ${painel("h-fg", "ti-filter", "Funil do disparo", "E-mail e WhatsApp juntos", funil(fidEtapas(mm.geral), "var(--f-fid)"))}
     ${secao("h-fun", "ti-mail", "Funil do e-mail", "Copie da tela de Analytics do BillionMail: o Success e os percentuais, como aparecem", funilEmail(d, mm.email))}
-    ${state.podeEditar ? secao("h-orf", "ti-file-invoice", "Orçamentos do e-mail", `${orcsDoEnvio(d.id).length} registrado(s) · entram na tela Orçamentos`, fidOrcForm(d)) : ""}
+    ${state.podeEditar ? secao("h-orf", "ti-file-invoice", "Orçamentos do e-mail", `${orcsDoEnvio(d.id).length} registrado(s) · entram na tela Orçamentos`, fidOrcAbreFecha(d)) : ""}
     ${secao("h-can", "ti-arrows-split-2", "E-mail × WhatsApp", "Percentuais sobre os enviados em cada canal", canais(mm))}
     ${blocoFidZap(d)}
   </div>`;
@@ -491,6 +491,13 @@ function telaFidManual(d, p) {
    Enquanto há linhas sem salvar (data-sujo), os dados que chegam do banco não redesenham a página. */
 const fidOrcNome = (d) => `Reativação · ${d.segmento || pastaDe(d)?.nome || d.nome || ""}`;
 const fidOrcSujo = () => $("fidOrcForm")?.dataset.sujo === "1";
+/* O bloco começa fechado, para a página não ficar carregada; fica aberto enquanto se mexe nele (state.fidOrcAberto = id do disparo). */
+function fidOrcAbreFecha(d) {
+  const n = orcsDoEnvio(d.id).length; const aberto = state.fidOrcAberto === d.id;
+  return `<details class="fid-orc" data-disparo="${esc(d.id)}"${aberto ? " open" : ""}><summary class="btn secundario">
+    <span class="so-fechado"><i class="ti ti-chevron-down" aria-hidden="true"></i>${n ? `Ver os orçamentos (${n})` : "Registrar orçamento"}</span>
+    <span class="so-aberto"><i class="ti ti-chevron-up" aria-hidden="true"></i>Fechar os orçamentos</span></summary>${fidOrcForm(d)}</details>`;
+}
 function fidOrcForm(d) {
   if (state.orcErro) return orcBloco(d.id, true);
   return `<form id="fidOrcForm" data-disparo="${esc(d.id)}" novalidate>${orcBloco(d.id, true)}
@@ -3365,7 +3372,8 @@ document.addEventListener("click", (ev) => {
   ir(i < 0 ? { tipo: b.dataset.ir } : { tipo: b.dataset.ir.slice(0, i), id: b.dataset.ir.slice(i + 1) });
 });
 document.addEventListener("submit", (ev) => { if (ev.target.id === "instForm") { ev.preventDefault(); salvarInst(ev.target); } if (ev.target.id === "cmForm") { ev.preventDefault(); salvarCm(ev.target); } if (ev.target.id === "fidOrcForm") { ev.preventDefault(); salvarFidOrc(ev.target); } if (ev.target.id === "fidForm") { ev.preventDefault(); salvarFid(ev.target); } if (ev.target.id === "czForm") { ev.preventDefault(); salvarCzForm(ev.target); } if (ev.target.id === "metaForm") { ev.preventDefault(); salvarMeta(ev.target); } });
-document.addEventListener("toggle", (ev) => { if (ev.target.id === "leadsDet") state.leadsAberto = ev.target.open; }, true);
+document.addEventListener("toggle", (ev) => { if (ev.target.id === "leadsDet") state.leadsAberto = ev.target.open;
+  if (ev.target.matches?.("details.fid-orc")) state.fidOrcAberto = ev.target.open ? ev.target.dataset.disparo : ""; }, true);
 document.addEventListener("paste", (ev) => {
   const inp = ev.target.closest?.(".orc-linha input"); if (!inp) return;
   const txt = (ev.clipboardData?.getData("text") || "").replace(/\r/g, "");

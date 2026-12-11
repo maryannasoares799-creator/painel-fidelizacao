@@ -468,6 +468,13 @@ label.campo.largo { grid-column: 1 / -1; }
 .resumo-funil { font-family: var(--mono); font-size: 12.5px; color: var(--primaria-ink); background: var(--primaria-soft); border-radius: 9px; padding: 10px 12px; }
 a.wa { font: 600 13px var(--body); color: var(--f-cz); white-space: nowrap; display: inline-flex; gap: 5px; align-items: center; }
 details.msg summary { cursor: pointer; font-size: 12px; color: var(--primaria); }
+/* Orçamentos do e-mail do disparo: abre e fecha pelo botão */
+details.fid-orc > summary { list-style: none; cursor: pointer; width: max-content; }
+details.fid-orc > summary::-webkit-details-marker { display: none; }
+details.fid-orc > summary span { display: inline-flex; align-items: center; gap: 6px; }
+details.fid-orc > summary .so-aberto, details.fid-orc[open] > summary .so-fechado { display: none; }
+details.fid-orc[open] > summary .so-aberto { display: inline-flex; }
+details.fid-orc[open] > summary { margin-bottom: 14px; }
 .msg-txt { white-space: pre-wrap; font-size: 13px; color: var(--muted); max-width: 360px; margin-top: 6px; }
 
 /* ---------- login ---------- */
