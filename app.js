@@ -568,7 +568,9 @@ function telaFidForm(id, visaoPre) {
   const f = (k, rot, tipo, val, extra = "", cls = "") => `<label class="campo${cls}" for="f_${k}">${rot}<input type="${tipo}" id="f_${k}" value="${esc(val ?? "")}"${extra}${dis}></label>`;
   const pc = (k, rot) => f(k, rot, "text", bm[k] != null ? br(bm[k]) : "", ' inputmode="decimal" placeholder="ex.: 98,5"');
   const segs = [...new Set([...state.pastas.flatMap((x) => (x.necessidade || []).map((g) => (g.geral ? "Qualquer segmento" : g.segmento))), ...state.disparos.map((x) => x.segmento)].filter(Boolean))].sort();
-  return `<form id="fidForm" class="form" data-id="${esc(id || "")}" novalidate>
+  const wTem = [w.total, w.enviados, w.respostas, w.interessados, w.pedidos, w.sairam].some((x) => x != null && x !== "");
+  const wModo = zf ? "" : !czPodeCriar() || wTem ? "numeros" : novo ? "planilha" : "nenhum";
+  return `<form id="fidForm" class="form" data-id="${esc(id || "")}" data-wsel="${wModo}" novalidate>
     <fieldset><legend>Disparo</legend><div class="campos">
       <label class="campo" for="f_visao">Visão<select id="f_visao"${dis}>${Object.entries(VISOES).map(([k, v]) => `<option value="${k}"${vs === k ? " selected" : ""}>${v.nome}</option>`).join("")}</select></label>
       <label class="campo" for="f_pasta" id="campoPasta"${vs === "necessidade" ? " hidden" : ""}>Produto<select id="f_pasta"${dis}>${pastas.map((x) => `<option value="${esc(x.id)}"${d.pasta === x.id ? " selected" : ""}>${esc(x.nome)}</option>`).join("")}<option value="__novo">Outro produto…</option></select></label>
@@ -597,18 +599,37 @@ function telaFidForm(id, visaoPre) {
       ${f("e_respostas", "Respostas", "number", e.respostas, nI)}${f("e_interessados", "Interessados", "number", e.interessados, nI)}
       ${f("e_pedidos", "Orçamentos gerados", "number", e.pedidos, nI)}${f("e_sairam", "Pediram para sair", "number", e.sairam, nI)}
     </div></fieldset>
-    ${zf ? `<fieldset><legend>WhatsApp</legend><p class="note" style="margin:0">Os números do WhatsApp vêm da lista de leads deste disparo (${czMetricas(zf).total} leads). Marque o envio, a resposta e o orçamento lead a lead na ficha do disparo.</p></fieldset>` : `<fieldset><legend>WhatsApp</legend><p class="note" style="margin:0">Se o disparo não teve WhatsApp, deixe em branco.</p><div class="campos">
+    ${zf ? `<fieldset><legend>WhatsApp</legend><p class="note" style="margin:0">Os números do WhatsApp vêm da lista de leads deste disparo (${czMetricas(zf).total} leads). Marque o envio, a resposta e o orçamento lead a lead na ficha do disparo.</p></fieldset>` : `<fieldset><legend>WhatsApp</legend>
+      ${czPodeCriar() ? `<div class="dlg-tipos" role="group" aria-label="Como lançar o WhatsApp">${W_MODOS.map(([k, ic, rot]) => `<button type="button" class="btn secundario" data-wmodo="${k}" aria-pressed="${k === wModo}"${dis}><i class="ti ${ic}" aria-hidden="true"></i>${rot}</button>`).join("")}</div>` : ""}
+      <p class="note" id="wNota" style="margin:${czPodeCriar() ? "10px" : "0"} 0 0">${W_NOTA[wModo]}</p><div class="campos" id="wNumeros"${wModo === "numeros" ? "" : " hidden"}>
       ${f("w_total", "Leads separados para o WhatsApp", "number", w.total, nI)}${f("w_enviados", "Enviados", "number", w.enviados, nI)}
       ${f("w_respostas", "Respostas", "number", w.respostas, nI)}${f("w_interessados", "Interessados", "number", w.interessados, nI)}
       ${f("w_pedidos", "Orçamentos gerados", "number", w.pedidos, nI)}${f("w_sairam", "Pediram para sair", "number", w.sairam, nI)}
     </div></fieldset>`}
     <div class="acoes">
-      ${state.podeEditar ? `<button type="submit" class="btn" id="fidSalvar"><i class="ti ti-device-floppy" aria-hidden="true"></i>${novo ? "Registrar disparo" : "Salvar alterações"}</button>` : ""}
+      ${state.podeEditar ? `<button type="submit" class="btn" id="fidSalvar"><i class="ti ti-device-floppy" aria-hidden="true"></i><span id="fidSalvarRot">${rotuloSalvarFid(novo, wModo)}</span></button>` : ""}
       <button type="button" class="btn secundario" data-ir="${novo ? `visao:${vs}` : `disparo:${esc(id)}`}">Voltar</button>
       ${!novo && state.podeEditar ? `<span id="fidApagarBox"><button type="button" class="btn secundario" data-fid-apagar="${esc(id)}">Excluir disparo</button></span>` : ""}
       <span class="status-line" id="formMsg" role="status"></span>
     </div>
   </form>`;
+}
+/* WhatsApp do disparo lançado no painel: subir a planilha (a mesma tela do ColdZap, lead a lead), lançar só os totais, ou sem WhatsApp. */
+const W_MODOS = [["planilha", "ti-file-spreadsheet", "Subir a planilha (como no ColdZap)"], ["numeros", "ti-123", "Lançar só os números"], ["nenhum", "ti-ban", "Não teve WhatsApp"]];
+const W_NOTA = {
+  planilha: "Ao registrar, o painel abre a tela de subir a planilha do WhatsApp, a mesma do ColdZap: data do envio, quem envia e o arquivo (o WhatsApp.xlsx). Depois, o envio, a resposta e o orçamento são marcados lead a lead, e os números do WhatsApp do disparo passam a vir da lista.",
+  numeros: "Lance só os totais do WhatsApp, sem a lista de leads.",
+  nenhum: "O disparo fica só com o e-mail.",
+  "": "",
+};
+const rotuloSalvarFid = (novo, modo) => (modo === "planilha" ? (novo ? "Registrar e subir a planilha" : "Salvar e subir a planilha") : novo ? "Registrar disparo" : "Salvar alterações");
+function aplicarWModo(modo) {
+  const fm = $("fidForm"); if (!fm || !W_NOTA[modo]) return;
+  fm.dataset.wsel = modo;
+  document.querySelectorAll("[data-wmodo]").forEach((b) => b.setAttribute("aria-pressed", b.dataset.wmodo === modo ? "true" : "false"));
+  const nums = $("wNumeros"); if (nums) nums.hidden = modo !== "numeros";
+  const nota = $("wNota"); if (nota) nota.textContent = W_NOTA[modo];
+  const rot = $("fidSalvarRot"); if (rot) rot.textContent = rotuloSalvarFid(!fm.dataset.id, modo);
 }
 /* Produto novo da Reativação Por produto: vira uma pasta (sem estratégia, que entra depois). Se já existir uma com o mesmo nome, usa ela. */
 async function criarPasta(nome) {
@@ -635,6 +656,7 @@ async function salvarFid(form) {
   if (visao === "necessidade" && !v("segmento")) { aviso("Informe o segmento da base.", true); $("f_segmento").focus(); return; }
   if (v("periodo_inicio") && v("periodo_fim") && v("periodo_inicio") > v("periodo_fim")) { aviso("A data inicial das cotações da base está depois da data final.", true); $("f_periodo_inicio").focus(); return; }
   const agora = new Date().toISOString();
+  const wModo = form.dataset.wsel || "numeros";
   const dados = {
     manual: true, visao, pasta: visao === "produto" ? v("pasta") : "", segmento: visao === "necessidade" ? v("segmento") : "", nome: v("nome"), data: v("data"),
     periodo_inicio: v("periodo_inicio"), periodo_fim: v("periodo_fim"), remetente: v("remetente"), carta: v("carta"), gancho: v("gancho"), carta_texto: v("carta_texto"), obs: v("obs"), tamanho_base: n("tamanho_base"), base_limpa_email: n("base_limpa_email"), base_link: v("base_link"),
@@ -642,6 +664,7 @@ async function salvarFid(form) {
     retorno: {
       email: { respostas: n("e_respostas"), interessados: n("e_interessados"), pedidos: fidPedidos(form.dataset.id, n("e_pedidos")), sairam: n("e_sairam") },
       whatsapp: form.dataset.id && czDoFid(form.dataset.id) ? state.disparos.find((x) => x.id === form.dataset.id)?.retorno?.whatsapp || {}
+        : wModo !== "numeros" ? {}
         : { total: n("w_total"), enviados: n("w_enviados"), respostas: n("w_respostas"), interessados: n("w_interessados"), pedidos: n("w_pedidos"), sairam: n("w_sairam") },
     },
     atualizado_em: agora,
@@ -654,7 +677,7 @@ async function salvarFid(form) {
     else { did = "fd-" + Date.now().toString(36); await db.collection("disparos").doc(did).set({ ...dados, criado_em: agora }); }
     const ex = state.disparos.find((x) => x.id === did);
     if (ex) Object.assign(ex, dados); else state.disparos.push({ id: did, ...dados, criado_em: agora });
-    ir({ tipo: "disparo", id: did }, true);
+    ir({ tipo: wModo === "planilha" && czPodeCriar() && !czDoFid(did) ? "fidzap" : "disparo", id: did }, true);
   } catch (e) {
     if (btn) btn.disabled = false;
     aviso(semPermissao(e) ? "Você tem acesso só de leitura a este painel." : "Não foi possível salvar. Tente de novo em alguns segundos.", true);
@@ -2269,7 +2292,7 @@ function pedidoReativacao(k, a) {
       "1. A base do Metabase limpa e classificada (A, B, C e Fora), com um resumo curto de quantos ficaram e por quê.",
       "2. As três opções de carta e, com a escolhida, o HTML para o BillionMail e 2 ou 3 assuntos.",
       "3. Os arquivos: BillionMail, WhatsApp (classe A), base completa e removidos.",
-      `4. A ficha para lançar no painel: Novo disparo (com o período da base${prod && semEst ? "; em Produto, escolha Outro produto e escreva o nome" : ""}) e Subir a lista do WhatsApp.`],
+      `4. A ficha para lançar no painel: Novo disparo (com o período da base${prod && semEst ? "; em Produto, escolha Outro produto e escreva o nome" : ""}) e, no WhatsApp, Subir a planilha.`],
     [...(semEst ? ["0. A proposta do que oferecer, para eu aprovar antes das cartas."] : []), "1. As três opções de carta, recomendando uma com nota.", "2. 2 ou 3 sugestões de assunto para a escolhida.", "3. A mensagem de WhatsApp para os leads da classe A, curta e em blocos."]),
   ].join("\n");
 }
@@ -2587,7 +2610,7 @@ const GUIA_PAINEL = [
     { ic: "ti-refresh", titulo: "Reativação e Institucional", serve: "Disparos para quem já cotou (por produto ou por segmento) e disparos por segmento.", ir: "inicio", rotIr: "Abrir a Reativação", passos: [
       "Para montar um disparo novo: na visão (<b>Por produto</b> ou <b>Por segmento</b>), clique em <b>Pedir à IA o disparo</b>, escolha o produto ou o segmento e cole o pedido no Claude. O pedido leva a estratégia, os disparos anteriores e as regras do time.",
       "Reativação: abra a visão (<b>Por produto</b> ou <b>Por segmento</b>) e o disparo. Na lista do WhatsApp, <b>Abrir conversa</b> abre o WhatsApp com a mensagem pronta; marque o envio e a resposta lead a lead. Os leads do e-mail estão na base, no botão de baixar.",
-      "Nos disparos lançados no painel, <b>Subir a lista do WhatsApp</b> monta a lista lead a lead, igual à do ColdZap. Os números do WhatsApp do disparo passam a vir dela.",
+      "Nos disparos lançados no painel, o WhatsApp entra pela planilha: no <b>Novo disparo</b>, deixe <b>Subir a planilha</b> marcado e clique em <b>Registrar e subir a planilha</b> (num disparo já salvo, use <b>Subir a lista do WhatsApp</b>). A lista fica lead a lead, igual à do ColdZap, e os números do WhatsApp do disparo passam a vir dela.",
       "Na ficha do disparo, <b>Base de disparo · Abrir a base</b> mostra a base usada: o link colado no formulário ou, quando a base foi montada no painel, o Excel com os critérios e o destino de cada lead.",
       "No <b>Novo disparo</b>, informe o período da base (cotações de … até …). O formulário mostra as bases já usadas no mesmo produto ou segmento e avisa quando o período se cruza, para não mandar de novo para os mesmos leads.",
       "No <b>Funil do e-mail</b> do disparo, digite o total de respostas e de orçamentos do e-mail; logo abaixo, registre cada orçamento gerado.",
@@ -3271,6 +3294,7 @@ state.vista = lerVista();
 
 /* ---------- eventos ---------- */
 document.addEventListener("click", (ev) => {
+  const wm = ev.target.closest("[data-wmodo]"); if (wm) return aplicarWModo(wm.dataset.wmodo);
   const cla = ev.target.closest("[data-claude]"); if (cla) return abrirClaude(cla.dataset.claude);
   const clt = ev.target.closest("[data-claude-tipo]"); if (clt) { pedidoAtual.atual = clt.dataset.claudeTipo; pedidoAtual.envio = 0; pedidoAtual.envio2 = null; return preencherClaude(); }
   const clc = ev.target.closest("[data-claude-copiar]"); if (clc) return copiarClaude(clc.dataset.claudeCopiar === "abrir");
