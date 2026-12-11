@@ -959,7 +959,7 @@ function czCalc(ls) {
       if (l.status === "saiu") r.sairam++;
     } else if (l.envio === "nao_existe") r.nao_existe++;
     else r.pendentes++;
-    if (l.orcamento) r.orcamentos++;
+    r.orcamentos += nOrcLead(l);
   });
   return r;
 }
@@ -1133,7 +1133,7 @@ function blocoCzLeads(d) {
       <td>${linkWa(l.numero, l.mensagem)}</td>
       <td><select data-cf="envio" id="czenv-${esc(l._id)}" class="env-${en}" aria-label="Envio"${dis}>${Object.entries(ENVIO).map(([k, v]) => `<option value="${k}"${k === en ? " selected" : ""}>${v}</option>`).join("")}</select></td>
       <td><select data-cf="status" id="czst-${esc(l._id)}" class="st-${st}" aria-label="Resposta"${dis}>${Object.entries(STATUS).map(([k, v]) => `<option value="${k}"${k === st ? " selected" : ""}>${v}</option>`).join("")}</select></td>
-      <td><label class="check"><input type="checkbox" data-cf="orcamento" id="czped-${esc(l._id)}"${l.orcamento ? " checked" : ""}${dis}> Sim</label>${l.orcamento ? `<input type="text" class="orc-id" data-cf="orc_id" id="czorc-${esc(l._id)}" value="${esc(l.orc_id || idDoLead(l))}" placeholder="Nº do orçamento" inputmode="numeric" aria-label="Número do orçamento"${dis}>` : ""}</td>
+      <td><label class="check"><input type="checkbox" data-cf="orcamento" id="czped-${esc(l._id)}"${l.orcamento ? " checked" : ""}${dis}> Sim</label>${l.orcamento ? `<input type="text" class="orc-id" data-cf="orc_id" id="czorc-${esc(l._id)}" value="${esc(l.orc_id || idDoLead(l))}" placeholder="Nº do orçamento" title="Mais de um orçamento: anote todos os números, separados por espaço (ex.: #81946 #81945). Cada número conta um orçamento." aria-label="Número do orçamento (mais de um: separe por espaço)"${dis}>` : ""}</td>
       <td><input type="text" class="obs" data-cf="obs" id="czobs-${esc(l._id)}" value="${esc(l.obs || "")}" placeholder="Anotação"${dis}></td></tr>`;
   }).join("");
   return `<div class="bloco" id="czLeads">
@@ -1171,7 +1171,7 @@ async function baixarCz(id, btn) {
   const wb = XLSX.utils.book_new();
   aba(wb, "WhatsApp", [["Ordem", "Nome", "Empresa", "Celular", "E-mail", "O que cotou", "Data da cotação", "Por que está na lista", "Mensagem", "Abrir conversa", "Envio", "Resposta", "Orçamento", "Observação"],
     ...ls.map((l) => [l.ordem, l.nome, l.empresa, l.celular, l.email, l.produto_cotado || "", fmtData(l.cotou_em), l.o_que_pediu || "", l.mensagem || "",
-      l.numero ? `https://wa.me/${l.numero}?text=${encodeURIComponent(l.mensagem || "")}` : "", ENVIO[l.envio || ""], STATUS[l.status || "aguardando"], l.orcamento ? "Sim" : "Não", l.obs || ""])],
+      l.numero ? `https://wa.me/${l.numero}?text=${encodeURIComponent(l.mensagem || "")}` : "", ENVIO[l.envio || ""], STATUS[l.status || "aguardando"], l.orcamento ? (nOrcLead(l) > 1 ? `Sim (${nOrcLead(l)})` : "Sim") : "Não", l.obs || ""])],
     [7, 14, 28, 16, 30, 24, 14, 40, 60, 30, 18, 16, 11, 36]);
   await salvarXlsx(wb, `ColdZap - ${d?.empresa || "lista"} ${d?.chave || ""}.xlsx`.replace(/\s+\.xlsx$/, ".xlsx"), "czMsg");
   btn.disabled = false;
@@ -1796,17 +1796,22 @@ const soDig = (s) => String(s ?? "").replace(/\D/g, "");
 const telChave = (s) => { const d = soDig(s); return d.length >= 8 ? d.slice(-8) : ""; };
 const mailChave = (s) => String(s ?? "").trim().toLowerCase();
 /* Número do orçamento no lead do ColdZap: o campo próprio ou, nos mais antigos, a observação que tem só o número (ex.: "#80000"). */
-const idDoLead = (l) => soDig(l.orc_id) || (/^\s*#?\s*\d{4,8}\s*$/.test(l.obs || "") ? soDig(l.obs) : "");
+/* Vários números no mesmo campo (ex.: "#81946 #81945"): cada um é um orçamento. */
+const idsDe = (txt) => [...new Set(String(txt ?? "").split(/\D+/).filter(Boolean))];
+const idsDoLead = (l) => { const v = idsDe(l.orc_id); return v.length ? v : /^\s*#?\s*\d{4,8}\s*$/.test(l.obs || "") ? [soDig(l.obs)] : []; };
+const idDoLead = (l) => idsDoLead(l).join(" ");
+/* Orçamentos do lead: um por número anotado; marcado sem número conta 1. */
+const nOrcLead = (l) => (l.orcamento ? Math.max(1, idsDoLead(l).length) : 0);
 const idtEmail = (o, envio) => { const d = state.cm.find((x) => x.id === envio); const f = d ? null : state.disparos.find((x) => x.id === envio);
-  return { ref: "orc:" + (o._id || ""), grupo: "cm:" + envio, id: soDig(o.id_orcamento), mail: mailChave(o.email), tel: telChave(o.telefone),
+  return { ref: "orc:" + (o._id || ""), grupo: "cm:" + envio, ids: idsDe(o.id_orcamento), mail: mailChave(o.email), tel: telChave(o.telefone),
     onde: `${String(d?.empresa || (f && fidOrcNome(f)) || o.fornecedor || "").trim() || "outro envio"}, ${o.canal === "whatsapp" ? "WhatsApp" : "e-mail"}${o.data ? ", " + fmtData(diaDe(o.data)) : ""}` }; };
 const idtLead = (l) => { const z = czListaPorId(l.disparo); const dt = diaDe(l.orcamento_em || l.respondido_em || "");
-  return { ref: "czl:" + l._id, grupo: "cz:" + l.disparo, id: idDoLead(l), mail: mailChave(l.email), tel: telChave(l.celular),
+  return { ref: "czl:" + l._id, grupo: "cz:" + l.disparo, ids: idsDoLead(l), mail: mailChave(l.email), tel: telChave(l.celular),
     onde: `${String(z?.empresa || "").trim() || "lista do ColdZap"}, WhatsApp${dt ? ", " + fmtData(dt) : ""}` }; };
 function orcRepetidos(novo, outros) {
   return outros.map((x) => {
     if (x.ref === novo.ref) return null;
-    if (novo.id && x.id) return novo.id === x.id ? { ...x, motivo: "mesmo ID" } : null;
+    if (novo.ids.length && x.ids.length) return novo.ids.some((i) => x.ids.includes(i)) ? { ...x, motivo: "mesmo ID" } : null;
     if (x.grupo === novo.grupo) return null;
     if (novo.mail && novo.mail === x.mail) return { ...x, motivo: "mesmo e-mail do comprador" };
     if (novo.tel && novo.tel === x.tel) return { ...x, motivo: "mesmo celular do comprador" };
@@ -1822,14 +1827,14 @@ function cmRepetidos(orcs, envioId, tirar) {
     ...(state.czOk ? state.czLeads.filter((l) => l.orcamento).map(idtLead) : []), ...daqui];
   return orcs.map((o, j) => {
     const antes = o._id && (state.orcs || []).find((x) => x._id === o._id);
-    if (antes && soDig(antes.id_orcamento) === soDig(o.id_orcamento) && mailChave(antes.email) === mailChave(o.email) && telChave(antes.telefone) === telChave(o.telefone)) return null;
+    if (antes && idsDe(antes.id_orcamento).join() === idsDe(o.id_orcamento).join() && mailChave(antes.email) === mailChave(o.email) && telChave(antes.telefone) === telChave(o.telefone)) return null;
     const achou = orcRepetidos(daqui[j], outros);
     return achou.length ? [o.id_orcamento ? "ID " + o.id_orcamento : o.comprador || o.email || "Orçamento sem ID", achou] : null;
   }).filter(Boolean);
 }
 /* Lead do ColdZap: ao marcar o orçamento ou digitar o número. */
 function czSemRepetido(l, idNovo) {
-  const novo = { ...idtLead(l), id: soDig(idNovo) || idDoLead(l) };
+  const novo = { ...idtLead(l), ids: idsDe(idNovo).length ? idsDe(idNovo) : idsDoLead(l) };
   const outros = [...(state.orcs || []).map((o) => idtEmail(o, o.envio)), ...state.czLeads.filter((x) => x.orcamento && x._id !== l._id).map(idtLead)];
   const achou = orcRepetidos(novo, outros);
   return !achou.length || confirmaRepetido([[l.empresa || l.nome || "Este lead", achou]]);
@@ -1841,10 +1846,11 @@ function orcTodos() {
       origem: `disparo da Reativação${f.data ? " · " + fmtData(f.data) : ""}`, ...det };
     return { id: o._id, canal: o.canal === "whatsapp" ? "whatsapp" : "email", doEnvio: true, data: diaDe(o.data), fornecedor: String(d?.empresa || o.fornecedor || "").trim(), ir: d ? "cmf:" + chaveCm(d) : "",
       origem: d ? `${baseNome(d)}${d.data_disparo ? " · disparo em " + fmtData(d.data_disparo) : ""}` : "", ...det }; });
-  const wa = state.czOk ? state.czLeads.filter((l) => l.orcamento).map((l) => { const z = czListaPorId(l.disparo); const reat = !!z?.fid_disparo;
-    return { id: l._id, canal: "whatsapp", reat, data: diaDe(l.orcamento_em || l.respondido_em || l.enviado_em || z?.data), fornecedor: String(z?.empresa || "").trim(), ir: z ? czIr(z) : "",
-      origem: reat ? `disparo da Reativação${z.data ? " · " + fmtData(z.data) : ""}` : z?.data ? "lista de " + fmtData(z.data) : "lista do ColdZap", id_orcamento: idDoLead(l), produto: z?.produto || "",
-      comprador: l.nome, empresa: l.empresa, email: l.email, telefone: l.celular, regiao: "", perfil: "" }; }) : [];
+  const wa = state.czOk ? state.czLeads.filter((l) => l.orcamento).flatMap((l) => { const z = czListaPorId(l.disparo); const reat = !!z?.fid_disparo;
+    const ids = idsDoLead(l);
+    return (ids.length ? ids : [""]).map((num, j) => ({ id: l._id + (j ? "-" + j : ""), canal: "whatsapp", reat, data: diaDe(l.orcamento_em || l.respondido_em || l.enviado_em || z?.data), fornecedor: String(z?.empresa || "").trim(), ir: z ? czIr(z) : "",
+      origem: reat ? `disparo da Reativação${z.data ? " · " + fmtData(z.data) : ""}` : z?.data ? "lista de " + fmtData(z.data) : "lista do ColdZap", id_orcamento: num, produto: z?.produto || "",
+      comprador: l.nome, empresa: l.empresa, email: l.email, telefone: l.celular, regiao: "", perfil: "" })); }) : [];
   return [...em, ...wa].sort((a, b) => (b.data || "").localeCompare(a.data || "") || a.fornecedor.localeCompare(b.fornecedor));
 }
 const orcBate = (o) => bateBusca(state.orcBusca, [o.fornecedor, o.id_orcamento, o.produto, o.comprador, o.empresa, o.email, o.telefone, o.regiao, o.perfil]);
@@ -2534,7 +2540,7 @@ const GUIA_PAINEL = [
     { ic: "ti-file-invoice", titulo: "Orçamentos", serve: "Registrar o orçamento gerado e ver todos juntos, do e-mail e do WhatsApp.", ir: "orcamentos", rotIr: "Abrir os Orçamentos", soOperador: true, passos: [
       "No envio do fornecedor, <b>Registrar orçamento</b>: um por lead. Dica: cole a linha da planilha no campo Data e o painel preenche o resto.",
       "No disparo da Reativação, o bloco <b>Orçamentos do e-mail</b> faz o mesmo para os orçamentos que vieram do e-mail.",
-      "O <b>Canal</b> do orçamento fica em E-mail. Use WhatsApp só quando o pedido veio pelo WhatsApp e o fornecedor não tem lista no ColdZap. Com lista, marque o orçamento no lead e anote o número dele.",
+      "O <b>Canal</b> do orçamento fica em E-mail. Use WhatsApp só quando o pedido veio pelo WhatsApp e o fornecedor não tem lista no ColdZap. Com lista, marque o orçamento no lead e anote o número dele; se o lead gerou mais de um, anote todos, separados por espaço (cada número conta um orçamento).",
       "Ao salvar, o painel avisa se o mesmo ID ou o mesmo comprador já tem orçamento em outro envio ou lista. Se for outro pedido, confirme; se for o mesmo, cancele.",
       "Em <b>Painel › Orçamentos</b>, todos aparecem juntos, do e-mail e do WhatsApp, com filtro por mês e canal e busca por fornecedor ou comprador.",
       "O detalhe do orçamento só aparece para quem opera, porque tem os contatos do comprador."] },
