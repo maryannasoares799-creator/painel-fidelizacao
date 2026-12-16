@@ -52,7 +52,7 @@ const vsMes = (mes, atual, anterior) => { if (!mes) return ""; const nomeAnt = M
 const mesesDe = (datas) => [...new Set(datas.map((x) => String(x || "").slice(0, 7)).filter(Boolean))].sort().reverse();
 const vazio = (ic, titulo, texto) => `<div class="empty"><i class="ti ${ic}" aria-hidden="true"></i><b>${titulo}</b>${texto ? `<span>${texto}</span>` : ""}</div>`;
 const secao = (id, ic, titulo, nota, corpo, acao = "") => `<section aria-labelledby="${id}"><div class="section-head"><h2 id="${id}">${ic ? `<i class="ti ${ic}" aria-hidden="true"></i>` : ""}${titulo}</h2>${acao ? `<div class="cab-dir">${nota ? `<span class="note">${nota}</span>` : ""}${acao}</div>` : nota ? `<span class="note">${nota}</span>` : ""}</div>${corpo}</section>`;
-/* Modo de ver os fornecedores (Cold mail e ColdZap): "caixas" (cartões) ou "lista" (fileiras). Fica guardado neste navegador. */
+/* Modo de ver os fornecedores (Cold mail e ColdZap) e os disparos da Reativação: "caixas" (cartões) ou "lista" (fileiras). Fica guardado neste navegador. */
 const CHAVE_VISTA = "painel-vista";
 const lerVista = () => { try { return localStorage.getItem(CHAVE_VISTA) === "lista" ? "lista" : "caixas"; } catch (e) { return "caixas"; } };
 const seletorVista = () => `<div class="vista" role="group" aria-label="Modo de ver">${[["caixas", "ti-layout-grid", "Caixas"], ["lista", "ti-list", "Lista"]].map(([k, ic, nome]) =>
@@ -365,6 +365,14 @@ function cardDisparo(d) {
     <div class="stats"><div class="stat"><b>${m.enviados}/${m.total}</b><span>enviados</span></div><div class="stat"><b>${br(pct(m.respostas, m.enviados))}%</b><span>resposta</span></div><div class="stat"><b>${m.pedidos}</b><span>orçamentos</span></div></div>
     <span class="go">Abrir disparo <i class="ti ti-arrow-right" aria-hidden="true"></i></span></button>`;
 }
+/* O mesmo disparo em fileira: só o assunto embaixo do nome (a data já vem na situação e o período da base fica no cartão e no disparo). */
+function linhaDisparo(d) {
+  const m = metricasDisparo(d).geral; const p = pastaDe(d);
+  const sub = d.carta ? esc(d.carta) : fmtData(d.enviado_em || d.data);
+  return fileira("fid", `disparo:${esc(d.id)}`, `${p ? esc(p.nome) + " · " : ""}${esc(d.nome)}`, sub, situacao(d),
+    [[`${m.enviados}/${m.total}`, "enviados"], [`${br(pct(m.respostas, m.enviados))}%`, "resposta"], [m.pedidos, "orçamentos"]]);
+}
+const listaDisparos = (ds) => (state.vista === "lista" ? `<div class="linhas">${ds.map(linhaDisparo).join("")}</div>` : `<div class="grid-cards">${ds.map(cardDisparo).join("")}</div>`);
 function cardVisao(k) {
   const v = VISOES[k]; const ds = state.disparos.filter((d) => visaoDe(d) === k); const m = somar(ds.map((d) => metricasDisparo(d).geral));
   return `<section class="frente fid" aria-labelledby="vs-${k}">
@@ -409,7 +417,7 @@ function telaVisao(k) {
     ${novoBtn ? `<div class="acoes">${novoBtn}<button type="button" class="btn secundario" data-claude="reat:${k}"><i class="ti ti-sparkles" aria-hidden="true"></i>Pedir à IA o disparo</button>${ds.length ? `<button type="button" class="btn secundario" data-rolar="h-vd"><i class="ti ti-list" aria-hidden="true"></i>Ver os disparos (${ds.length})</button>` : ""}<span class="note">Registre aqui cada disparo, com a data, a base e os números. Para montar um novo, o Pedir à IA junta a estratégia, os disparos anteriores e as regras do time.</span></div>` : ""}
     ${todosV.length ? periodoSel("fidMes", mes, mesesV, "Mostra só os disparos do mês escolhido (mês do envio, ou a data planejada de quem ainda não enviou): tamanho da base, envios, respostas, orçamentos e a lista de disparos.") : ""}
     ${secao("h-vr", "ti-chart-bar", "Resultado", `${mes ? nomeMes(mes) + " · " : ""}${ds.length} disparo(s) ${v.nome.toLowerCase()}`, kpis(m, baseFid(ds, mes, m, todosV)))}
-    ${secao("h-vd", "ti-send", "Disparos", ds.length ? `${ds.length} disparo(s) · abra um para ver ou atualizar os números` : "", ds.length ? `<div class="grid-cards">${ds.map(cardDisparo).join("")}</div>` : vazio("ti-send-off", `Nenhum disparo ${v.nome.toLowerCase()} ainda.`, state.podeEditar ? "Use “Novo disparo” para registrar o primeiro." : "O primeiro disparo aparece aqui quando for registrado."), novoBtn)}
+    ${secao("h-vd", "ti-send", "Disparos", ds.length ? `${ds.length} disparo(s) · abra um para ver ou atualizar os números` : "", ds.length ? listaDisparos(ds) : vazio("ti-send-off", `Nenhum disparo ${v.nome.toLowerCase()} ainda.`, state.podeEditar ? "Use “Novo disparo” para registrar o primeiro." : "O primeiro disparo aparece aqui quando for registrado."), (ds.length ? seletorVista() : "") + novoBtn)}
     ${secao("h-vo", "ti-target", "O que oferecer", k === "produto" ? "O tipo que o lead cotou sai da oferta" : "Por segmento da empresa", matrizes.join("") || vazio("ti-list-search", "Nenhuma lista de oferta cadastrada ainda."))}
   </div>`;
 }
