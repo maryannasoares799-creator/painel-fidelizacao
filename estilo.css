@@ -842,3 +842,27 @@ input[type="checkbox"] { accent-color: var(--marinho-ativo); width: 16px; height
 .tag.g-frente.coldmail { background: var(--f-cm-soft); color: var(--f-cm); }
 .tag.g-frente.produto, .tag.g-frente.necessidade { background: var(--f-fid-soft); color: var(--f-fid); }
 .tag.g-frente.institucional { background: var(--f-inst-soft); color: var(--f-inst); }
+/* Estudo das cartas: a árvore de cada frente (base › abordagem › tema) */
+.arvore { display: grid; gap: 10px; }
+.arv-ramo { border: 1px solid var(--line); border-radius: 12px; background: var(--surface); }
+.arv-ramo > summary { list-style: none; cursor: pointer; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 18px; padding: 11px 16px; }
+.arv-ramo > summary::-webkit-details-marker { display: none; }
+.arv-ramo > summary::before { content: ""; flex: 0 0 auto; border-left: 6px solid var(--muted); border-top: 5px solid transparent; border-bottom: 5px solid transparent; transition: transform .15s; }
+.arv-ramo[open] > summary::before { transform: rotate(90deg); }
+.arv-ramo[open] > summary { border-bottom: 1px solid var(--line-soft); }
+.arv-nome { display: grid; flex: 1 1 220px; min-width: 0; }
+.arv-nome small { color: var(--muted); font-size: 12.5px; }
+.arv-barra { flex: 1 1 110px; max-width: 240px; height: 8px; border-radius: 99px; background: var(--surface-2); overflow: hidden; }
+.arv-barra i { display: block; height: 100%; border-radius: inherit; background: var(--primaria); }
+.arv-nums { display: flex; flex-wrap: wrap; gap: 16px; }
+.arv-nums span { display: grid; min-width: 58px; font-size: 11.5px; color: var(--muted); text-align: right; }
+.arv-nums b { font-size: 16px; color: var(--ink); }
+.arv-filhos { display: grid; gap: 8px; padding: 10px 12px 12px 26px; }
+.arv-n2, .arv-n3 { border-color: var(--line-soft); }
+.arv-n3 > summary { padding: 9px 14px; }
+.arv-n3 .arv-nums b { font-size: 14.5px; }
+.arv-n3 .arv-filhos { padding-left: 14px; }
+.arv-vazio { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 18px; padding: 11px 16px 11px 32px; border-style: dashed; background: transparent; }
+.arv-vazio .arv-nome b { color: var(--ink-2); }
+.arv-temas td small, .arv-temas td .note { color: var(--muted); font-size: 12px; }
+@media (max-width: 640px) { .arv-barra { flex-basis: 100%; max-width: none; } .arv-filhos { padding-left: 12px; } }

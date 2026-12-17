@@ -1,32 +1,45 @@
 const STATUS = { aguardando: "Sem resposta", interessado: "Interessado", sem_interesse: "Sem interesse", saiu: "Pediu para sair" };
 const ENVIO = { "": "Não enviado", enviado: "Enviado", nao_existe: "Número não existe" };
 const BASE_AB = ["Inteira", "A", "B"];
-/* Ganchos do cold mail, com os nomes fixos da biblioteca do time (por família). */
-const GANCHOS = [["Histórico na plataforma", ["Cotação anterior", "Cotação recente", "Recompra", "Voltou a cotar", "Pouco retorno"]],
-  ["Contexto do lead", ["Segmento e região", "Época do ano", "Norma ou exigência"]],
-  ["Problema do comprador", ["Fornecedor perto", "Quantidade flexível", "Demanda pontual", "Segundo fornecedor", "Reposição sem parar"]],
-  ["Formato", ["Pergunta direta"]]];
-const GANCHO_SOBRE = {
-  "Cotação anterior": "Lembra o produto que o lead já cotou na plataforma.",
-  "Cotação recente": "Fala da cotação feita nos últimos 30 dias.",
-  "Recompra": "Produto de reposição que a empresa compra de tempos em tempos.",
-  "Voltou a cotar": "Empresa parada há mais de um ano que voltou a cotar.",
-  "Pouco retorno": "Cotação que recebeu pouca ou nenhuma resposta de fornecedores.",
-  "Segmento e região": "O que o segmento do lead costuma consumir.",
-  "Época do ano": "Uma época forte do segmento, antes de ela chegar.",
-  "Norma ou exigência": "Licença, laudo ou adequação que o produto resolve.",
-  "Fornecedor perto": "Fornecedor próximo, quando frete ou distância pesam.",
-  "Quantidade flexível": "Atende pedidos pequenos ou variados.",
-  "Demanda pontual": "Locação ou serviço eventual, para a necessidade que aparece e some.",
-  "Segundo fornecedor": "Uma segunda opção para um insumo que a empresa já compra.",
-  "Reposição sem parar": "Peças e manutenção cuja falta para a operação.",
-  "Pergunta direta": "Carta curta que vai direto a uma pergunta.",
-};
-const familiaDe = (g) => (GANCHOS.find(([, l]) => l.includes(g)) || ["Outro"])[0];
+/* Árvore da carta (desde 17/12/2026). No lugar do gancho solto, cada envio é classificado em 3 níveis, dentro da sua frente:
+   1. Base: de onde vieram os leads; 2. Abordagem: o que a carta oferece em relação ao que o lead cotou; 3. Tema: do que a carta trata.
+   Com poucas opções por nível, cada ramo junta envios suficientes para comparar. O gancho dos envios antigos continua guardado
+   (campo gancho), mas o cadastro não pede mais. Campos nos documentos: arvore_base, arvore_abordagem e arvore_tema. */
+const ARV_BASES = [["Metabase", "Quem já cotou na plataforma (consulta do Metabase)."], ["Enriquecida", "Leads novos, com quem nunca tivemos contato."]];
+const ARV_ABORDAGENS = [["Direta", "Oferece o mesmo produto ou serviço que o lead cotou."], ["Indireta", "Oferece outro produto ou serviço, ligado à última cotação ou ao segmento do lead."]];
+const ARV_TEMAS = [
+  ["Regionalização", "Fornecedor perto, que atende a região do lead."],
+  ["Lote mínimo", "Pedido pequeno ou variado, sem quantidade mínima alta."],
+  ["Demanda pontual", "Locação ou serviço eventual, para a necessidade que aparece e some."],
+  ["Reposição", "Compra ou manutenção que se repete e não pode faltar."],
+  ["Época do ano", "Safra, virada do ano ou outra época forte do segmento."],
+  ["Mais opções", "Outros tipos do mesmo produto, outros itens da operação ou outro fornecedor."],
+  ["PF ou PJ", "Ainda a definir com o time."],
+];
+const ARV_NIVEIS = [["base", "Base", ARV_BASES], ["abordagem", "Abordagem", ARV_ABORDAGENS], ["tema", "Tema da carta", ARV_TEMAS]];
+const arvDe = (d) => ({ base: d?.arvore_base || "", abordagem: d?.arvore_abordagem || "", tema: d?.arvore_tema || "" });
+const arvTrilha = (d) => { const a = arvDe(d); return [a.base, a.abordagem, a.tema].filter(Boolean).join(" › "); };
+const arvCompleta = (d) => { const a = arvDe(d); return !!(a.base && a.abordagem && a.tema); };
+const ARV_NOTA = "A árvore do Estudo das cartas: de onde veio a base, se a carta oferece o mesmo produto que o lead cotou (Direta) ou outro ligado a ele (Indireta) e do que a carta trata.";
+/* Os 3 campos nos formulários; pre é o prefixo dos campos (f_, i_, c_ ou z_). A base começa em Metabase, a única usada até agora. */
+function camposArvore(pre, d, dis = "") {
+  const a = arvDe(d);
+  return ARV_NIVEIS.map(([k, rot, lista], i) => { const val = a[k] || (k === "base" ? "Metabase" : "");
+    return `<label class="campo" for="${pre}arvore_${k}">${i + 1}. ${rot}<select id="${pre}arvore_${k}"${dis}><option value="">Escolha</option>${val && !lista.some(([n]) => n === val) ? `<option selected>${esc(val)}</option>` : ""}${lista.map(([n, sb]) => `<option value="${esc(n)}" title="${esc(sb)}"${n === val ? " selected" : ""}>${esc(n)}</option>`).join("")}</select></label>`; }).join("");
+}
+const lerArvore = (pre) => Object.fromEntries(ARV_NIVEIS.map(([k]) => ["arvore_" + k, ($(pre + "arvore_" + k)?.value ?? "").trim()]));
+/* A mensagem do primeiro nível sem escolha (e o foco nele), ou "" quando a árvore está completa. */
+function faltaArvore(pre, x) {
+  const k = ARV_NIVEIS.find(([n]) => !x["arvore_" + n]); if (!k) return "";
+  $(pre + "arvore_" + k[0])?.focus();
+  return `Escolha ${k[0] === "base" ? "a base" : k[0] === "abordagem" ? "a abordagem" : "o tema da carta"}: é a árvore do Estudo das cartas.`;
+}
+/* A lista nova do ColdZap começa com a classificação do último envio de e-mail do mesmo fornecedor. */
+const cmArvUltima = (fo) => { const u = (fo?.envios || []).filter(arvCompleta).pop(); return u ? { arvore_base: u.arvore_base, arvore_abordagem: u.arvore_abordagem, arvore_tema: u.arvore_tema } : {}; };
 const state = {
   pastas: [], estrategia: null, disparos: [], leads: [], bases: {}, inst: [], cm: [], cz: [], czFid: [], czLeads: [], carregado: {}, czSel: new Set(), fidSel: new Set(),
   downloads: null, leadsOk: false, czOk: false, orcs: [], orcOk: false, orcErro: false, podeEditar: true, rota: { tipo: "inicio" }, vista: "caixas",
-  busca: "", canal: "", status: "", envio: "", leadsAberto: false, instMes: "", geralMes: "", cmMes: "", czMes: "", gMes: "", gFrente: "", editMeta: false, fidMes: "", cmBusca: "", czBuscaLista: "", instBusca: "",
+  busca: "", canal: "", status: "", envio: "", leadsAberto: false, instMes: "", geralMes: "", cmMes: "", czMes: "", gMes: "", gFrente: "", gCanal: "", editMeta: false, fidMes: "", cmBusca: "", czBuscaLista: "", instBusca: "",
   orcMes: "", orcCanal: "", orcBusca: "",
 };
 let db = null; let iniciado = false;
@@ -210,7 +223,7 @@ function abas() {
     /* Orçamentos só para quem opera: a lista tem nome, e-mail e telefone do comprador. */
     ...(state.podeEditar ? [["orcamentos", "orcamentos", "ti-file-invoice", "Orçamentos"]] : []),
     ["estrategia", "estrategia", "ti-route", "Estratégia"],
-    ["ganchos", "ganchos", "ti-fish-hook", "Ganchos"],
+    ["ganchos", "ganchos", "ti-hierarchy", "Estudo das cartas"],
   ].map((x) => grupo(item(x))).join("") + `<div class="menu-rotulo">Frentes</div>`
     + grupo(item(["fidelizacao", "inicio", "ti-refresh", "Reativação", state.disparos.length]) + sub("produto") + sub("necessidade")) + [
     ["institucional", "institucional", "ti-building", "Institucional", state.inst.length],
@@ -484,6 +497,7 @@ function telaFidManual(d, p) {
       ${baseDisparo(d)}
       <div><dt>Canais</dt><dd>${num(d.base_limpa_email) ?? 0} por e-mail · ${mm.whatsapp.total} por WhatsApp</dd></div>
       ${d.carta ? `<div class="largo"><dt>Carta</dt><dd>${esc(d.carta)}</dd></div>` : ""}
+      ${arvTrilha(d) ? `<div class="largo"><dt>Classificação da carta</dt><dd>${esc(arvTrilha(d))}</dd></div>` : ""}
       ${d.obs ? `<div class="largo"><dt>Observação</dt><dd>${esc(d.obs)}</dd></div>` : ""}
     </dl>
     ${state.podeEditar ? `<div class="acoes"><button type="button" class="btn" data-ir="fid-editar:${esc(d.id)}"><i class="ti ti-pencil" aria-hidden="true"></i>Editar disparo e números</button><span class="note">Os números mudam com o tempo: volte aqui para atualizar as respostas e os orçamentos.</span></div>` : ""}
@@ -608,8 +622,9 @@ function telaFidForm(id, visaoPre) {
       ${f("base_limpa_email", "Base limpa (e-mails)", "number", d.base_limpa_email, nI)}
       ${f("base_link", "Base de disparo (link)", "text", d.base_link, ' placeholder="Link da planilha da base"', " largo")}
       ${f("carta", "Carta ou assunto do e-mail", "text", d.carta, "", " largo")}
-      <label class="campo" for="f_gancho">Gancho<select id="f_gancho"${dis}>${opcoesGancho(d.gancho)}</select></label>
-      <label class="campo largo" for="f_carta_texto">Texto da carta (opcional)<textarea id="f_carta_texto" rows="6" placeholder="Cole a carta como foi para o BillionMail, para ela entrar no estudo dos Ganchos"${dis}>${esc(d.carta_texto || "")}</textarea></label>
+      <p class="note largo" style="margin:0;grid-column:1 / -1">${ARV_NOTA}</p>
+      ${camposArvore("f_", d, dis)}
+      <label class="campo largo" for="f_carta_texto">Texto da carta (opcional)<textarea id="f_carta_texto" rows="6" placeholder="Cole a carta como foi para o BillionMail, para ela entrar no Estudo das cartas"${dis}>${esc(d.carta_texto || "")}</textarea></label>
       <label class="campo largo" for="f_obs">Observação<textarea id="f_obs" rows="2"${dis}>${esc(d.obs || "")}</textarea></label>
     </div></fieldset>
     <fieldset><legend>E-mail · BillionMail</legend><p class="note" style="margin:0">Copie da tela de Analytics: o Success em quantidade e os percentuais como aparecem (aceita vírgula). Se o e-mail ainda não saiu, deixe em branco.</p><div class="campos">
@@ -676,11 +691,12 @@ async function salvarFid(form) {
   if (!v("nome")) { aviso("Dê um nome ao disparo (ex.: Disparo 2).", true); $("f_nome").focus(); return; }
   if (visao === "necessidade" && !v("segmento")) { aviso("Informe o segmento da base.", true); $("f_segmento").focus(); return; }
   if (v("periodo_inicio") && v("periodo_fim") && v("periodo_inicio") > v("periodo_fim")) { aviso("A data inicial das cotações da base está depois da data final.", true); $("f_periodo_inicio").focus(); return; }
+  { const fa = faltaArvore("f_", lerArvore("f_")); if (fa) { aviso(fa, true); return; } }
   const agora = new Date().toISOString();
   const wModo = form.dataset.wsel || "numeros";
   const dados = {
     manual: true, visao, pasta: visao === "produto" ? v("pasta") : "", segmento: visao === "necessidade" ? v("segmento") : "", nome: v("nome"), data: v("data"),
-    periodo_inicio: v("periodo_inicio"), periodo_fim: v("periodo_fim"), remetente: v("remetente"), carta: v("carta"), gancho: v("gancho"), carta_texto: v("carta_texto"), obs: v("obs"), tamanho_base: n("tamanho_base"), base_limpa_email: n("base_limpa_email"), base_link: v("base_link"),
+    periodo_inicio: v("periodo_inicio"), periodo_fim: v("periodo_fim"), remetente: v("remetente"), carta: v("carta"), ...lerArvore("f_"), carta_texto: v("carta_texto"), obs: v("obs"), tamanho_base: n("tamanho_base"), base_limpa_email: n("base_limpa_email"), base_link: v("base_link"),
     bm: { enviados: n("enviados"), delivered_pct: pc("delivered_pct"), opened_pct: pc("opened_pct"), clicked_pct: pc("clicked_pct"), bounced_pct: pc("bounced_pct") },
     retorno: {
       email: { respostas: n("e_respostas"), interessados: n("e_interessados"), pedidos: fidPedidos(form.dataset.id, n("e_pedidos")), sairam: n("e_sairam") },
@@ -944,8 +960,8 @@ function telaInstForm(id) {
       ${f("tamanho_base", "Tamanho da base", "number", d.tamanho_base, ' min="0" step="1" inputmode="numeric"')}
       ${f("base_limpa", "Base limpa", "number", d.base_limpa, ' min="0" step="1" inputmode="numeric"')}
     </div></fieldset>
-    <fieldset><legend>Carta</legend><p class="note" style="margin:0">Guarde o gancho e a carta como foram para o BillionMail. Eles entram no estudo dos Ganchos.</p><div class="campos">
-      <label class="campo" for="i_gancho">Gancho<select id="i_gancho"${dis}>${opcoesGancho(d.gancho)}</select></label>
+    <fieldset><legend>Carta</legend><p class="note" style="margin:0">Classifique a carta e cole o texto como foi para o BillionMail. ${ARV_NOTA}</p><div class="campos">
+      ${camposArvore("i_", d, dis)}
       <label class="campo largo" for="i_carta">Carta enviada<textarea id="i_carta" rows="8" placeholder="Cole aqui a carta, da saudação à assinatura"${dis}>${esc(d.carta || "")}</textarea></label>
     </div></fieldset>
     <fieldset><legend>BillionMail</legend><p class="note" style="margin:0">Copie da tela de Analytics: o Success em quantidade e os percentuais como aparecem (aceita vírgula).</p><div class="campos">
@@ -976,10 +992,11 @@ async function salvarInst(form) {
   const n = (k) => { const x = v(k); return x === "" || isNaN(+x) ? null : Math.max(0, Math.round(+x)); };
   const p = (k) => { const x = v(k).replace("%", "").replace(",", "."); return x === "" || isNaN(+x) ? null : Math.min(100, Math.max(0, Math.round(+x * 100) / 100)); };
   if (!v("segmento")) { aviso("Informe o segmento do disparo.", true); $("i_segmento").focus(); return; }
+  { const fa = faltaArvore("i_", lerArvore("i_")); if (fa) { aviso(fa, true); return; } }
   const agora = new Date().toISOString();
   const dados = {
     segmento: v("segmento"), solicitante: v("solicitante"), data_solicitacao: v("data_solicitacao"), data_disparo: v("data_disparo"),
-    base_ab: v("base_ab") || "Inteira", remetente: v("remetente"), assunto: v("assunto"), gancho: v("gancho"), carta: v("carta"), base_link: v("base_link"),
+    base_ab: v("base_ab") || "Inteira", remetente: v("remetente"), assunto: v("assunto"), ...lerArvore("i_"), carta: v("carta"), base_link: v("base_link"),
     tamanho_base: n("tamanho_base"), base_limpa: n("base_limpa"),
     bm: { enviados: n("enviados"), delivered_pct: p("delivered_pct"), opened_pct: p("opened_pct"), clicked_pct: p("clicked_pct"), bounced_pct: p("bounced_pct") },
     respostas: n("respostas"), orcamentos: n("orcamentos"), obs: v("obs"), atualizado_em: agora,
@@ -1116,6 +1133,7 @@ function telaCzDisparo(id) {
       ${(() => { const k = normChave(d.chave); const ems = k ? state.cm.filter((x) => normChave(x.chave) === k) : []; const limpa = ems.reduce((a, x) => a + (num(x.base_limpa) || 0), 0);
         return ems.length ? `<div class="largo"><dt>Base dividida</dt><dd>${m.total} no WhatsApp (esta lista) · ${limpa} no e-mail (Cold mail) · ${m.total + limpa} no total</dd></div>` : d.base ? `<div><dt>Base</dt><dd>${esc(d.base)}</dd></div>` : ""; })()}
       ${d.solicitante ? `<div><dt>Solicitante</dt><dd>${esc(d.solicitante)}</dd></div>` : ""}
+      ${arvTrilha(d) ? `<div class="largo"><dt>Classificação da mensagem</dt><dd>${esc(arvTrilha(d))}</dd></div>` : ""}
     </dl>
     ${state.podeEditar ? `<div class="acoes"><button type="button" class="btn secundario" data-claude="cz:${esc(d.id)}"><i class="ti ti-sparkles" aria-hidden="true"></i>Pedir à IA</button><span class="note">Mensagem nova de WhatsApp ou análise desta lista, já com os dados dela.</span></div>` : ""}
     ${czPodeCriar() || (state.downloads && window.XLSX && state.czOk) ? `<div class="acoes">${czPodeCriar() ? `<button type="button" class="btn secundario" data-ir="cz-editar:${esc(d.id)}"><i class="ti ti-pencil" aria-hidden="true"></i>Editar lista ou acrescentar leads</button>` : ""}${state.downloads && window.XLSX && state.czOk ? `<button type="button" class="btn secundario" data-czbaixar="${esc(d.id)}"><i class="ti ti-file-spreadsheet" aria-hidden="true"></i>Baixar lista em Excel</button>${ajuda("A planilha traz o link de cada conversa e as marcações feitas aqui.")}<span class="note" id="czMsg"></span>` : ""}</div>` : ""}
@@ -1426,7 +1444,7 @@ function telaCzForm(id, chavePre, fid) {
   if (!novo && !d0) { cab("ColdZap", ""); return vazio("ti-list-search", "Esta lista não existe.", volta); }
   const semLista = cmFornecedores().filter((f) => !f.cz);
   const fo = novo && chavePre ? cmFornecedores().find((x) => x.k === chavePre) : null;
-  const d = novo ? (fd ? { data: String(fd.data || ""), remetente: "" } : { empresa: fo?.empresa || "", chave: fo?.chave || "", produto: fo?.produto || "", solicitante: fo?.solicitante || "", data: "", remetente: "", base: "" }) : d0;
+  const d = novo ? (fd ? { data: String(fd.data || ""), remetente: "" } : { empresa: fo?.empresa || "", chave: fo?.chave || "", produto: fo?.produto || "", solicitante: fo?.solicitante || "", data: "", remetente: "", base: "", ...cmArvUltima(fo) }) : d0;
   const nAtuais = novo ? 0 : state.czLeads.filter((l) => l.disparo === id).length;
   if (fd) cab(novo ? "Lista do WhatsApp" : "Editar lista do WhatsApp", novo
     ? "Suba a planilha com os leads deste disparo que vão pelo WhatsApp. O painel monta um lead por linha, com o link da conversa e a mensagem."
@@ -1447,7 +1465,8 @@ function telaCzForm(id, chavePre, fid) {
       ${f("data", "Data do disparo do WhatsApp", "date", String(d.data || "").slice(0, 10))}
       ${f("remetente", "Quem envia", "text", d.remetente)}
       ${f("solicitante", "Solicitante", "text", d.solicitante)}
-    </div><p class="note" style="margin:0">A base é contada pelo painel: os leads desta lista (WhatsApp) e a base limpa do Cold mail com o mesmo ID do cliente (e-mail).</p></fieldset>`}
+      ${camposArvore("z_", d)}
+    </div><p class="note" style="margin:0">Classificação: ${ARV_NOTA} Quando você puxa um fornecedor do Cold mail, ela vem do e-mail dele; mude se a mensagem do WhatsApp tratar de outra coisa.</p><p class="note" style="margin:0">A base é contada pelo painel: os leads desta lista (WhatsApp) e a base limpa do Cold mail com o mesmo ID do cliente (e-mail).</p></fieldset>`}
     <fieldset><legend>2. ${novo ? "Planilha com os leads" : "Acrescentar leads (opcional)"}</legend>
       <p class="note" style="margin:0">${novo ? "A primeira linha da planilha precisa ter os títulos das colunas: Nome, Empresa, Celular, Mensagem… A planilha do WhatsApp que já usamos entra direto." : `A lista tem ${nAtuais} lead(s). Os da planilha entram no fim, e quem já está na lista (mesmo celular) fica de fora.`}</p>
       <label class="arquivo" id="czDrop" for="z_arquivo"><i class="ti ti-file-spreadsheet" aria-hidden="true"></i><span><b>Escolher a planilha</b> ou arrastar o arquivo para cá</span><small>Excel (.xlsx ou .xls) ou CSV</small>
@@ -1469,6 +1488,7 @@ async function salvarCzForm(form) {
   const fid = form.dataset.fid || ""; const fd = fid ? state.disparos.find((x) => x.id === fid) : null;
   if (fid && !fd) { aviso("Este disparo não existe mais.", true); return; }
   if (!fid && !v("empresa")) { aviso("Informe o fornecedor.", true); $("z_empresa").focus(); return; }
+  if (!fid) { const fa = faltaArvore("z_", lerArvore("z_")); if (fa) { aviso(fa, true); return; } }
   const id0 = form.dataset.id; const novo = !id0;
   if (state.czUp?.erro) { aviso("A planilha não foi lida. Escolha o arquivo de novo.", true); return; }
   if (state.czUp && czSemContato(state.czUp)) { aviso("Escolha a coluna do celular antes de salvar.", true); return; }
@@ -1489,7 +1509,7 @@ async function salvarCzForm(form) {
   const pa = fd ? pastaDe(fd) : null;
   const dados = fd ? { fid_disparo: fid, empresa: `Reativação · ${fd.segmento || pa?.nome || fd.nome}`, produto: pa?.nome || "", segmento: fd.segmento || "", data: v("data"), remetente: v("remetente"),
     leads: todos.length, metricas: czCalc(todos), atualizado_em: agora }
-    : { empresa: v("empresa"), chave: v("chave"), produto: v("produto"), data: v("data"), remetente: v("remetente"), solicitante: v("solicitante"),
+    : { empresa: v("empresa"), chave: v("chave"), produto: v("produto"), data: v("data"), remetente: v("remetente"), solicitante: v("solicitante"), ...lerArvore("z_"),
     leads: todos.length, metricas: czCalc(todos), atualizado_em: agora };
   const btn = $("czSalvar"); if (btn) btn.disabled = true;
   aviso(novos.length ? `Gravando ${novos.length} lead(s)…` : "Salvando…");
@@ -1559,71 +1579,132 @@ function saudeEnvio(d) {
 }
 const saudeHtml = (d) => saudeEnvio(d).map((a) => `<p class="saude ${a.nivel}"><i class="ti ti-alert-triangle" aria-hidden="true"></i>${esc(a.t)}</p>`).join("");
 
-/* ---------- Ganchos: estudo das formas de abordagem das cartas, em todas as frentes de e-mail ----------
+/* ---------- Envios de e-mail com números, para o Estudo das cartas e o resumo do mês ----------
    Junta os envios do Cold mail, da Reativação (por produto e por segmento) e do Institucional que já têm números do BillionMail,
    num formato só. A comparação justa é pela taxa de resposta (sobre os entregues); a leitura mostra a força do assunto e os cliques
    e respostas, a força da carta. A base de comparação é a média dos envios do filtro escolhido. Só o e-mail entra (o WhatsApp não). */
 const FRENTE_GANCHO = { coldmail: "Cold mail", produto: "Reativação por produto", necessidade: "Reativação por segmento", institucional: "Institucional" };
 function enviosEstudo() {
   const hj = hojeLocal(); const out = [];
-  const nums = (d) => { const c = instCalc(d); return { env: c.env, ent: c.entregues, abertos: c.abertos, cliques: c.cliques, resp: c.respostas, orc: c.orcamentos }; };
-  state.cm.filter((d) => cmEnviado(d) && temMetrica(d)).forEach((d) => out.push({ f: "coldmail", nome: String(d.empresa || "").trim(), sub: baseNome(d), data: d.data_disparo,
+  const nums = (d) => { const c = instCalc(d); return { env: c.env, ent: c.entregues, alc: c.entregues, abertos: c.abertos, cliques: c.cliques, resp: c.respostas, orc: c.orcamentos }; };
+  state.cm.filter((d) => cmEnviado(d) && temMetrica(d)).forEach((d) => out.push({ f: "coldmail", fr: "coldmail", canal: "email", arv: arvDe(d), nome: String(d.empresa || "").trim(), sub: baseNome(d), data: d.data_disparo,
     gancho: d.gancho || "", assunto: d.assunto || "", carta: d.carta || "", ...nums(d), ir: `cmf:${cmK(d)}`, editar: `cm:${d.id}` }));
-  state.inst.filter((d) => d.data_disparo && d.data_disparo <= hj && temMetrica(d)).forEach((d) => out.push({ f: "institucional", nome: d.segmento || "Institucional", sub: baseNome(d), data: d.data_disparo,
+  state.inst.filter((d) => d.data_disparo && d.data_disparo <= hj && temMetrica(d)).forEach((d) => out.push({ f: "institucional", fr: "institucional", canal: "email", arv: arvDe(d), nome: d.segmento || "Institucional", sub: baseNome(d), data: d.data_disparo,
     gancho: d.gancho || "", assunto: d.assunto || "", carta: d.carta || "", ...nums(d), ir: `inst:${d.id}`, editar: `inst:${d.id}` }));
   state.disparos.filter((d) => dataEnvio(d) && temMetrica(d)).forEach((d) => { const em = metricasDisparo(d).email; const pa = pastaDe(d);
-    out.push({ f: visaoDe(d), nome: `${pa ? pa.nome + " · " : ""}${d.nome || ""}`, sub: d.segmento || "", data: String(dataEnvio(d)).slice(0, 10),
+    out.push({ f: visaoDe(d), fr: "reativacao", canal: "email", arv: arvDe(d), nome: `${pa ? pa.nome + " · " : ""}${d.nome || ""}`, sub: d.segmento || "", data: String(dataEnvio(d)).slice(0, 10),
       gancho: d.gancho || "", assunto: d.carta || "", carta: d.carta_texto || "", ...nums(d), resp: em.respostas || 0, orc: em.pedidos || 0, ir: `disparo:${d.id}`, editar: d.manual ? `fid-editar:${d.id}` : "" }); });
   return out.sort((a, b) => String(b.data).localeCompare(String(a.data)));
 }
-function ganchoNums(lista) {
-  const s = { env: 0, ent: 0, abertos: 0, cliques: 0, resp: 0, orc: 0 }; lista.forEach((e) => Object.keys(s).forEach((k) => (s[k] += e[k] || 0)));
-  return { n: lista.length, frentes: [...new Set(lista.map((e) => FRENTE_GANCHO[e.f]))], env: s.env, ent: s.ent, lido: pct(s.abertos, s.ent), cli: pct(s.cliques, s.ent), resp: pct(s.resp, s.ent), nResp: s.resp, orc: s.orc, lista };
+/* ---------- Estudo das cartas: a árvore de cada frente (base › abordagem › tema) ----------
+   Cada frente tem a sua árvore, e cada canal é lido à parte: no e-mail, a taxa de resposta é sobre os entregues (números do
+   BillionMail); no WhatsApp, sobre as mensagens enviadas (listas do ColdZap e da Reativação). Os dois canais não se misturam. */
+const FRENTES_ARV = { coldmail: "Cold mail", coldzap: "ColdZap", reativacao: "Reativação", institucional: "Institucional" };
+const CANAIS_ARV = { email: "E-mail", whatsapp: "WhatsApp" };
+function enviosArvore() {
+  const hj = hojeLocal(); const out = enviosEstudo();
+  state.cz.forEach((d) => { const m = czMetricas(d); const dt = String(d.data || "").slice(0, 10); if (!dt || dt > hj || !m.enviados) return;
+    out.push({ f: "coldzap", fr: "coldzap", canal: "whatsapp", arv: arvDe(d), nome: String(d.empresa || "").trim(), sub: d.produto || "", data: dt, assunto: "", carta: "",
+      env: m.enviados, alc: m.enviados, resp: m.respostas, orc: m.orcamentos, ir: `czd:${d.id}`, editar: `cz-editar:${d.id}` }); });
+  state.disparos.filter((d) => dataEnvio(d)).forEach((d) => { const w = metricasDisparo(d).whatsapp; if (!w.enviados) return; const pa = pastaDe(d);
+    out.push({ f: visaoDe(d), fr: "reativacao", canal: "whatsapp", arv: arvDe(d), nome: `${pa ? pa.nome + " · " : ""}${d.nome || ""}`, sub: d.segmento || "", data: String(dataEnvio(d)).slice(0, 10), assunto: "", carta: "",
+      env: w.enviados, alc: w.enviados, resp: w.respostas, orc: w.pedidos, ir: `disparo:${d.id}`, editar: d.manual ? `fid-editar:${d.id}` : "" }); });
+  return out.sort((a, b) => String(b.data).localeCompare(String(a.data)));
 }
-function leituraGancho(x, m) {
-  const pp = (a, b) => Math.round((a - b) * 10) / 10; const dl = pp(x.lido, m.lido); const dc = pp(x.cli, m.cli); const dr = pp(x.resp, m.resp);
-  const out = [];
-  out.push(x.nResp ? `<b>Resposta:</b> ${br(x.resp)}% dos entregues (${x.nResp}), ${dr > 0 ? `${br(dr)} p.p. acima da média` : dr < 0 ? `${br(-dr)} p.p. abaixo da média` : "igual à média"}.` : "<b>Resposta:</b> nenhuma resposta ainda nos envios com este gancho.");
-  out.push(`<b>Assunto (leitura):</b> ${br(x.lido)}%, ${dl >= 3 ? `${br(dl)} p.p. acima da média: o assunto chamou atenção.` : dl <= -3 ? `${br(-dl)} p.p. abaixo da média: vale testar outro assunto com este gancho.` : "perto da média."}`);
-  out.push(`<b>Carta (cliques):</b> ${br(x.cli)}%, ${dc >= 1 ? `${br(dc)} p.p. acima da média: a carta levou mais gente a agir.` : dc <= -1 ? `${br(-dc)} p.p. abaixo da média: a carta convenceu menos.` : "perto da média."}`);
-  if (dl >= 3 && dr <= 0) out.push("Leram mais, mas não responderam mais: o assunto atrai; a carta precisa de uma pergunta ou de um convite mais forte.");
-  if (dl <= -3 && dr > 0) out.push("Menos gente leu, mas quem leu respondeu mais: a carta funciona; um assunto melhor pode multiplicar o resultado.");
-  if (x.n < 3 || x.nResp < 5) out.push(`<span class="note">Pouco volume (${x.n} envio(s), ${x.env} e-mails, ${x.nResp} resposta(s)): trate como pista, não como conclusão.</span>`);
-  return out;
+function arvNums(lista) {
+  const s = { alc: 0, resp: 0, orc: 0 }; lista.forEach((e) => Object.keys(s).forEach((k) => (s[k] += e[k] || 0)));
+  return { n: lista.length, ...s, taxa: pct(s.resp, s.alc), lista };
 }
-function cardGancho(x, i, total, media) {
-  const ln = (e) => `lido ${pctTxt(e.abertos, e.ent)} · cliques ${pctTxt(e.cliques, e.ent)} · ${e.resp} resposta(s) · ${e.orc} orçamento(s)`;
-  return `<details class="gancho-card"${i === 0 ? " open" : ""}>
-    <summary><span class="g-pos">${i + 1}º</span><span class="g-nome"><b>${esc(x.g)}</b><small>${esc(familiaDe(x.g))} · ${x.n} envio(s) · ${esc(x.frentes.join(", "))}</small></span>
-      <span class="g-nums"><span><b>${br(x.resp)}%</b>resposta</span><span><b>${br(x.cli)}%</b>cliques</span><span><b>${br(x.lido)}%</b>leitura</span><span><b>${x.orc}</b>orçamentos</span></span>
-      ${i === 0 && total > 1 ? `<span class="chip ok">Melhor desempenho</span>` : ""}</summary>
-    <div class="g-corpo"><ul class="g-leitura">${leituraGancho(x, media).map((s) => `<li>${s}</li>`).join("")}</ul>
-      <div class="g-envios"><b>Envios com este gancho</b>${x.lista.map((e) => `<div class="g-envio"><div><span class="tag g-frente ${e.f}">${FRENTE_GANCHO[e.f]}</span> <button type="button" class="linkbtn" data-ir="${esc(e.ir)}">${esc(e.nome)}</button> <span class="note">${fmtData(e.data)}${e.sub ? " · " + esc(e.sub) : ""}${e.assunto ? ` · “${esc(String(e.assunto).trim())}”` : ""}</span></div>
-        <span class="note">${ln(e)}</span>${e.carta ? `<details class="carta-env"><summary>Ver a carta</summary><div class="carta-txt">${esc(e.carta)}</div></details>` : ""}</div>`).join("")}</div></div></details>`;
+const arvPoucoVolume = (x) => x.n < 3 || x.resp < 5;
+const arvClassificado = (e) => !!(e.arv?.base && e.arv?.abordagem && e.arv?.tema);
+const arvDoPeriodo = () => { const mes = state.gMes; return enviosArvore().filter((e) => !mes || String(e.data).startsWith(mes)); };
+/* Frente e canal do estudo: sem escolha, a primeira frente com envios; o canal só aparece quando a frente tem os dois. */
+function arvFiltro(todos) {
+  const fr = FRENTES_ARV[state.gFrente] ? state.gFrente : Object.keys(FRENTES_ARV).find((k) => todos.some((e) => e.fr === k)) || "coldmail";
+  const canais = Object.keys(CANAIS_ARV).filter((c) => todos.some((e) => e.fr === fr && e.canal === c));
+  const canal = canais.includes(state.gCanal) ? state.gCanal : canais[0] || (fr === "coldzap" ? "whatsapp" : "email");
+  return { fr, canal, canais };
 }
-const ganchosDoPeriodo = () => { const mes = state.gMes; const fr = state.gFrente; return enviosEstudo().filter((e) => (!mes || String(e.data).startsWith(mes)) && (!fr || e.f === fr)); };
+function arvEnvioHtml(e) {
+  const nums = e.canal === "email" ? `${e.ent} entregues · lido ${pctTxt(e.abertos, e.ent)} · cliques ${pctTxt(e.cliques, e.ent)}` : `${e.env} enviados`;
+  return `<div class="g-envio"><div><button type="button" class="linkbtn" data-ir="${esc(e.ir)}">${esc(e.nome)}</button> <span class="note">${fmtData(e.data)}${e.sub ? " · " + esc(e.sub) : ""}${e.assunto ? ` · “${esc(String(e.assunto).trim())}”` : ""}</span></div>
+    <span class="note">${nums} · ${e.resp} resposta(s), <b>${pctTxt(e.resp, e.alc)}</b> · ${e.orc} orçamento(s)</span>${e.carta ? `<details class="carta-env"><summary>Ver a carta</summary><div class="carta-txt">${esc(e.carta)}</div></details>` : ""}</div>`;
+}
+/* Um ramo: nome, barra da taxa de resposta (em relação à maior taxa da frente) e números. Ramo vazio fica à vista, sem abrir. */
+function arvRamo(nivel, nome, sobre, x, ref, corpo, aberto) {
+  const topo = `<span class="arv-nome"><b>${esc(nome)}</b>${sobre ? `<small>${esc(sobre)}</small>` : ""}</span>`;
+  if (!x.n) return `<div class="arv-ramo arv-n${nivel} arv-vazio">${topo}<span class="note">Nenhum envio ainda</span></div>`;
+  const dif = Math.round((x.taxa - ref.media) * 10) / 10; const w = ref.max ? Math.max(4, Math.round((x.taxa / ref.max) * 100)) : 0;
+  const chips = arvPoucoVolume(x) ? `<span class="chip neutro" title="${x.n} envio(s) e ${x.resp} resposta(s): trate como pista, não como conclusão">pouco volume</span>`
+    : nivel > 1 && Math.abs(dif) >= 0.1 ? `<span class="chip ${dif > 0 ? "ok" : "neutro"}">${br(Math.abs(dif))} p.p. ${dif > 0 ? "acima" : "abaixo"} da média</span>` : "";
+  return `<details class="arv-ramo arv-n${nivel}"${aberto ? " open" : ""}><summary>${topo}
+    <span class="arv-barra" aria-hidden="true"><i style="width:${w}%"></i></span>
+    <span class="arv-nums"><span><b>${br(x.taxa)}%</b>resposta</span><span><b>${x.n}</b>envio(s)</span><span><b>${x.resp}</b>respostas</span><span><b>${x.orc}</b>orçamentos</span></span>${chips}</summary>
+    <div class="arv-filhos">${corpo}</div></details>`;
+}
 function telaGanchos() {
-  cab("Ganchos", "Estudo das formas de abordagem das cartas, em todas as frentes de e-mail: qual gancho traz mais resposta e o que diferenciou cada um.");
-  if (!state.carregado.inst || !state.carregado.disparos) return carregando();
-  const todos = enviosEstudo(); const ds = ganchosDoPeriodo();
-  const com = ds.filter((e) => e.gancho); const sem = ds.filter((e) => !e.gancho && e.editar); const media = ganchoNums(ds);
-  const grupos = [...new Set(com.map((e) => e.gancho))].map((g) => ({ g, ...ganchoNums(com.filter((e) => e.gancho === g)) }))
-    .sort((a, b) => b.resp - a.resp || b.cli - a.cli || b.lido - a.lido);
-  const usados = new Set(todos.map((e) => e.gancho).filter(Boolean));
-  const naoTestados = GANCHOS.flatMap(([, l]) => l).filter((g) => !usados.has(g));
-  const frentes = Object.entries(FRENTE_GANCHO).filter(([k]) => todos.some((e) => e.f === k));
+  cab("Estudo das cartas", "Cada frente tem a sua árvore: de qual base veio o envio, qual foi a abordagem e do que a carta tratou. A comparação é pela taxa de resposta.");
+  if (!state.carregado.inst || !state.carregado.disparos || !state.carregado.cz) return carregando();
+  const todos = enviosArvore(); const { fr, canal, canais } = arvFiltro(todos); const email = canal === "email";
+  const ds = arvDoPeriodo().filter((e) => e.fr === fr && e.canal === canal);
+  const com = ds.filter(arvClassificado); const sem = ds.filter((e) => !arvClassificado(e)); const tot = arvNums(ds);
+  const de = (l, k, v) => l.filter((e) => e.arv[k] === v);
+  const arvore = ARV_BASES.map(([b, sb]) => { const lb = de(com, "base", b);
+    return { nome: b, sobre: sb, x: arvNums(lb), filhos: ARV_ABORDAGENS.map(([a, sa]) => { const la = de(lb, "abordagem", a);
+      return { nome: a, sobre: sa, x: arvNums(la), filhos: ARV_TEMAS.map(([t, st]) => ({ nome: t, sobre: st, x: arvNums(de(la, "tema", t)) })).filter((z) => z.x.n).sort((p, q) => q.x.taxa - p.x.taxa || q.x.n - p.x.n) }; }) }; });
+  const taxas = arvore.flatMap((b) => [b.x, ...b.filhos.flatMap((a) => [a.x, ...a.filhos.map((t) => t.x)])]).filter((x) => x.n).map((x) => x.taxa);
+  const ref = { max: Math.max(0, ...taxas), media: arvNums(com).taxa };
+  const htmlArvore = arvore.map((b) => arvRamo(1, b.nome, b.sobre, b.x, ref,
+    b.filhos.map((a) => arvRamo(2, a.nome, a.sobre, a.x, ref,
+      a.filhos.map((t) => arvRamo(3, t.nome, t.sobre, t.x, ref, `<div class="g-envios">${t.x.lista.map(arvEnvioHtml).join("")}</div>`, false)).join(""), true)).join(""), true)).join("");
+  /* Por tema: todos os envios de cada tema na frente, com a taxa da Direta e da Indireta lado a lado. */
+  const celula = (l) => { const x = arvNums(l); return x.n ? `${br(x.taxa)}% <small>(${x.n})</small>` : `<span class="note">—</span>`; };
+  const temas = ARV_TEMAS.map(([t]) => ({ t, l: de(com, "tema", t) })).filter((z) => z.l.length).map((z) => ({ ...z, x: arvNums(z.l) })).sort((a, b) => b.x.taxa - a.x.taxa || b.x.n - a.x.n);
+  const tabTemas = `<div class="tbl-wrap"><table class="arv-temas"><thead><tr><th>Tema</th><th class="num">Envios</th><th class="num">Resposta</th><th class="num">Direta</th><th class="num">Indireta</th><th class="num">Orçamentos</th></tr></thead><tbody>
+    ${temas.map((z) => `<tr><td><b>${esc(z.t)}</b>${arvPoucoVolume(z.x) ? ` <span class="chip neutro">pouco volume</span>` : ""}</td><td class="num">${z.x.n}</td><td class="num"><b>${br(z.x.taxa)}%</b> <small>(${z.x.resp})</small></td><td class="num">${celula(de(z.l, "abordagem", "Direta"))}</td><td class="num">${celula(de(z.l, "abordagem", "Indireta"))}</td><td class="num">${z.x.orc}</td></tr>`).join("")}
+  </tbody></table></div><p class="note" style="margin:8px 0 0">Entre parênteses: as respostas, na coluna Resposta, e os envios, nas colunas Direta e Indireta.</p>`;
+  const usados = new Set(todos.filter(arvClassificado).map((e) => e.arv.tema));
+  const niveis = `<div class="g-bib">${ARV_NIVEIS.map(([k, rot, lista], i) => `<div><b>${i + 1}. ${esc(rot)}</b><ul>${lista.map(([n, sb]) => `<li><span>${esc(n)}</span>${k === "tema" ? (usados.has(n) ? `<span class="chip ok">testado</span>` : `<span class="chip neutro">sem envio</span>`) : ""}<small>${esc(sb)}</small></li>`).join("")}</ul></div>`).join("")}</div>`;
+  const rotSel = (id, ic, rot, opcoes) => `<label for="${id}" class="note" style="display:flex;gap:8px;align-items:center"><i class="ti ${ic}" aria-hidden="true" style="font-size:17px"></i>${rot} <select id="${id}">${opcoes}</select></label>`;
   return `<div class="pilha">
     <div class="acoes periodo g-filtros">
-      ${todos.length ? `<label for="gMes" class="note" style="display:flex;gap:8px;align-items:center"><i class="ti ti-calendar-month" aria-hidden="true" style="font-size:17px"></i>Período <select id="gMes"><option value="">Todos os meses</option>${mesesDe(todos.map((e) => e.data)).map((m) => `<option value="${m}"${state.gMes === m ? " selected" : ""}>${nomeMes(m)}</option>`).join("")}</select></label>` : ""}
-      <label for="gFrente" class="note" style="display:flex;gap:8px;align-items:center"><i class="ti ti-layout-columns" aria-hidden="true" style="font-size:17px"></i>Frente <select id="gFrente"><option value="">Todas as frentes</option>${frentes.map(([k, n]) => `<option value="${k}"${state.gFrente === k ? " selected" : ""}>${n}</option>`).join("")}</select></label>
+      ${rotSel("gFrente", "ti-layout-columns", "Frente", Object.entries(FRENTES_ARV).map(([k, n]) => `<option value="${k}"${k === fr ? " selected" : ""}>${n}</option>`).join(""))}
+      ${canais.length > 1 ? rotSel("gCanal", "ti-arrows-split", "Canal", canais.map((c) => `<option value="${c}"${c === canal ? " selected" : ""}>${CANAIS_ARV[c]}</option>`).join("")) : `<span class="note" style="display:flex;gap:8px;align-items:center"><i class="ti ${email ? "ti-mail" : "ti-brand-whatsapp"}" aria-hidden="true" style="font-size:17px"></i>Canal: ${CANAIS_ARV[canal]}</span>`}
+      ${todos.length ? rotSel("gMes", "ti-calendar-month", "Período", `<option value="">Todos os meses</option>${mesesDe(todos.map((e) => e.data)).map((m) => `<option value="${m}"${state.gMes === m ? " selected" : ""}>${nomeMes(m)}</option>`).join("")}`) : ""}
     </div>
-    <div class="analise-nota"><i class="ti ti-info-circle" aria-hidden="true"></i><span>Como ler: a comparação justa entre ganchos é pela <b>taxa de resposta</b>. A leitura mostra a força do <b>assunto</b>; cliques e respostas mostram a força da <b>carta</b>. Cada gancho é comparado com a média dos ${ds.length} envio(s) do filtro: leitura ${br(media.lido)}%, cliques ${br(media.cli)}% e resposta ${br(media.resp)}%. Entra só o e-mail; o WhatsApp fica de fora.</span></div>
-    ${state.podeEditar ? `<div class="acoes"><button type="button" class="btn secundario" data-claude="ganchos"><i class="ti ti-sparkles" aria-hidden="true"></i>Pedir à IA o estudo dos ganchos</button><span class="note">Junta os números e as cartas de cada gancho para a IA explicar o que funcionou.</span></div>` : ""}
-    ${secao("h-gr", "ti-trophy", "Ranking dos ganchos", `${grupos.length} gancho(s) · ${com.length} envio(s) com gancho`, grupos.length ? `<div class="ganchos">${grupos.map((x, i) => cardGancho(x, i, grupos.length, media)).join("")}</div>`
-      : vazio("ti-fish-hook", "Nenhum envio com gancho ainda.", "Preencha o gancho no cadastro de cada envio, no Cold mail, na Reativação ou no Institucional, para ele entrar no estudo."))}
-    ${sem.length && state.podeEditar ? secao("h-gs", "ti-pencil", "Envios sem gancho", `${sem.length} envio(s) com números`, `<p class="note" style="margin:0 0 8px">Preencha o gancho e cole a carta nestes envios para eles entrarem no estudo.</p><ul class="g-sem">${sem.map((e) => `<li><button type="button" class="linkbtn" data-ir="${esc(e.editar)}">${fmtData(e.data)} · ${FRENTE_GANCHO[e.f]} · ${esc(e.nome)}${e.sub ? " · " + esc(e.sub) : ""}</button></li>`).join("")}</ul>`) : ""}
-    ${secao("h-gb", "ti-books", "Biblioteca de ganchos", naoTestados.length ? `${naoTestados.length} ainda não testado(s)` : "Todos já testados", `<div class="g-bib">${GANCHOS.map(([fam, l]) => `<div><b>${esc(fam)}</b><ul>${l.map((g) => `<li><span>${esc(g)}</span>${usados.has(g) ? `<span class="chip ok">testado</span>` : `<span class="chip neutro">não testado</span>`}<small>${esc(GANCHO_SOBRE[g] || "")}</small></li>`).join("")}</ul></div>`).join("")}</div>`)}
+    <div class="analise-nota"><i class="ti ti-info-circle" aria-hidden="true"></i><span>${ds.length ? `<b>${FRENTES_ARV[fr]} · ${CANAIS_ARV[canal]}:</b> ${tot.n} envio(s), ${tot.alc} ${email ? "e-mails entregues" : "mensagens enviadas"}, <b>${br(tot.taxa)}%</b> de resposta (${tot.resp}) e ${tot.orc} orçamento(s). ` : ""}Como ler: abra os ramos para descer de nível, <b>Base › Abordagem › Tema</b>. A barra compara a taxa de resposta de cada ramo com a do ramo que mais respondeu. A taxa é sobre os ${email ? "e-mails entregues" : "WhatsApps enviados"}${canais.length > 1 ? "; troque o canal para ver o outro" : ""}. Com menos de 3 envios ou de 5 respostas, trate como pista.</span></div>
+    ${state.podeEditar && com.length ? `<div class="acoes"><button type="button" class="btn secundario" data-claude="ganchos"><i class="ti ti-sparkles" aria-hidden="true"></i>Pedir à IA o estudo das cartas</button><span class="note">Junta os números e as cartas de cada ramo desta frente para a IA explicar o que funcionou.</span></div>` : ""}
+    ${secao("h-ga", "ti-hierarchy", "A árvore", com.length ? `${com.length} envio(s) classificado(s)` : "", com.length ? `<div class="arvore">${htmlArvore}</div>`
+      : vazio("ti-hierarchy", ds.length ? "Nenhum envio classificado nesta frente." : "Nenhum envio com números nesta frente ainda.", ds.length ? "Classifique os envios abaixo (base, abordagem e tema) para eles entrarem na árvore." : email ? "Os envios entram quando o e-mail já saiu e tem os números do BillionMail." : "As listas entram quando já têm mensagens marcadas como enviadas."))}
+    ${temas.length ? secao("h-gt", "ti-list-numbers", "Por tema", "Todos os envios do tema nesta frente", tabTemas) : ""}
+    ${sem.length && state.podeEditar ? secao("h-gs", "ti-pencil", "Envios sem classificação", `${sem.length} envio(s) com números`, `<p class="note" style="margin:0 0 8px">Classifique estes envios (base, abordagem e tema) para eles entrarem no estudo.</p><ul class="g-sem">${sem.map((e) => `<li>${e.editar ? `<button type="button" class="linkbtn" data-ir="${esc(e.editar)}">` : ""}${fmtData(e.data)} · ${esc(e.nome)}${e.sub ? " · " + esc(e.sub) : ""}${e.editar ? "</button>" : ""}</li>`).join("")}</ul>`) : ""}
+    ${secao("h-gb", "ti-books", "Os níveis da árvore", `${ARV_TEMAS.filter(([t]) => !usados.has(t)).length} tema(s) ainda sem envio`, niveis)}
   </div>`;
+}
+/* Pedido à IA: a árvore da frente e do canal escolhidos, com os números e as cartas de cada ramo. */
+function pedidoGanchos() {
+  const todos = enviosArvore(); const { fr, canal } = arvFiltro(todos); const mes = state.gMes; const email = canal === "email";
+  const com = arvDoPeriodo().filter((e) => e.fr === fr && e.canal === canal && arvClassificado(e));
+  if (!com.length) return "Ainda não há envios classificados com números nesta frente e canal. Classifique os envios (base, abordagem e tema) para fazer o estudo.";
+  const m = arvNums(com);
+  const linha = (e) => [`- ${fmtData(e.data)} · ${e.nome}${e.sub ? " · " + e.sub : ""}${e.assunto ? ` · assunto: "${String(e.assunto).trim()}"` : ""} · ${email ? `${e.ent} entregues · leitura ${pctTxt(e.abertos, e.ent)} · cliques ${pctTxt(e.cliques, e.ent)}` : `${e.env} enviados`} · ${e.resp} resposta(s) · ${e.orc} orçamento(s)`,
+    ...(e.carta ? ["  Carta:", ...String(e.carta).split("\n").map((l) => "  " + l)] : email ? ["  Carta: não registrada no painel"] : [])].join("\n");
+  const resumo = (rot, k, lista) => [rot, ...lista.map(([v]) => { const x = arvNums(com.filter((e) => e.arv[k] === v)); return x.n ? `- ${v}: ${x.n} envio(s) · resposta ${br(x.taxa)}% (${x.resp}) · ${x.orc} orçamento(s)` : `- ${v}: nenhum envio`; })];
+  const ramos = [];
+  ARV_BASES.forEach(([b]) => ARV_ABORDAGENS.forEach(([a]) => ARV_TEMAS.forEach(([t]) => { const l = com.filter((e) => e.arv.base === b && e.arv.abordagem === a && e.arv.tema === t); if (l.length) ramos.push({ trilha: `${b} › ${a} › ${t}`, x: arvNums(l) }); })));
+  return [
+    naIA("Faça um estudo das nossas cartas pela árvore de classificação do time (base › abordagem › tema), com as skills gerador-de-cold-mail e entregabilidade-cold-mail.", "Faça um estudo das nossas cartas pela árvore de classificação do time (base › abordagem › tema)."), "", ...naIA([], [IA_CONTEXTO, ""]),
+    "A árvore: 1. Base: Metabase (quem já cotou) ou Enriquecida (leads novos). 2. Abordagem: Direta (o mesmo produto que o lead cotou) ou Indireta (outro produto, ligado à cotação ou ao segmento). 3. Tema: " + ARV_TEMAS.map(([t, sb]) => `${t} (${sb.replace(/\.$/, "").toLowerCase()})`).join("; ") + ".",
+    `FRENTE: ${FRENTES_ARV[fr]} · CANAL: ${CANAIS_ARV[canal]} · PERÍODO: ${mes ? nomeMes(mes) : "todos os meses"}`,
+    `TOTAL: ${m.n} envio(s) · resposta ${br(m.taxa)}% (${m.resp} de ${m.alc} ${email ? "entregues" : "enviados"}) · ${m.orc} orçamento(s)`, "",
+    ...resumo("POR BASE", "base", ARV_BASES), "", ...resumo("POR ABORDAGEM", "abordagem", ARV_ABORDAGENS), "", ...resumo("POR TEMA", "tema", ARV_TEMAS), "",
+    ...ramos.sort((p, q) => q.x.taxa - p.x.taxa).flatMap((z) => [`RAMO: ${z.trilha}`, `Resumo: ${z.x.n} envio(s) · resposta ${br(z.x.taxa)}% (${z.x.resp}) · ${z.x.orc} orçamento(s)`, ...z.x.lista.map(linha), ""]),
+    "O QUE EU PRECISO",
+    "1. O que a árvore mostra em cada nível (base, abordagem e tema), dizendo quando o volume é pequeno demais para concluir.",
+    `2. Por que cada ramo teve esse desempenho: separe ${email ? "o assunto (leitura) e a carta (cliques e respostas)" : "a mensagem"} do que vem do produto, do fornecedor ou da base.`,
+    "3. O que as cartas que mais funcionaram têm em comum (primeira linha, dor, oferta, pergunta, convite) e o que as outras não têm.",
+    "4. Quais ramos repetir e quais testar a seguir, inclusive os temas e as abordagens ainda sem envio, com um plano de teste A/B para confirmar.",
+  ].join("\n");
 }
 const baseNome = (d) => (d.base_ab === "A" || d.base_ab === "B" ? `Base ${d.base_ab}` : "Base inteira");
 /* Fornecedores: envios agrupados pelo ID do cliente (ou pelo nome, se faltar o ID). */
@@ -1760,7 +1841,7 @@ function telaCmFornecedor(k) {
       ${sit.k === "programado" || sit.k === "hoje" ? `<p class="note">As métricas entram depois do envio, pela tela de Analytics do BillionMail.</p>` : sit.k === "sem_metricas" ? `<p class="note" style="color:var(--bad)">Já passou da data do disparo e ainda não há números do BillionMail. ${state.podeEditar ? "Use “Editar” para lançar." : ""}</p>` : ""}
       ${saudeHtml(d)}
       ${orcTabela(d.id)}
-      ${d.assunto || d.gancho ? `<p class="note">${[d.assunto ? "Assunto: " + esc(d.assunto) : "", d.gancho ? "Gancho: " + esc(d.gancho) : ""].filter(Boolean).join(" · ")}</p>` : ""}${d.carta ? `<details class="carta-env"><summary>Ver a carta enviada</summary><div class="carta-txt">${esc(d.carta)}</div></details>` : ""}${d.obs ? `<p class="note">Obs.: ${esc(d.obs)}</p>` : ""}</article>`; };
+      ${d.assunto || arvTrilha(d) || d.gancho ? `<p class="note">${[d.assunto ? "Assunto: " + esc(d.assunto) : "", arvTrilha(d) ? "Classificação: " + esc(arvTrilha(d)) : d.gancho ? "Gancho: " + esc(d.gancho) : ""].filter(Boolean).join(" · ")}</p>` : ""}${d.carta ? `<details class="carta-env"><summary>Ver a carta enviada</summary><div class="carta-txt">${esc(d.carta)}</div></details>` : ""}${d.obs ? `<p class="note">Obs.: ${esc(d.obs)}</p>` : ""}</article>`; };
   const czm = f.cz ? czMetricas(f.cz) : null;
   return `<div class="pilha">
     <dl class="ficha">
@@ -1992,7 +2073,7 @@ const IA_REGRAS_CARTA = [
   "- Parece e-mail de pessoa para pessoa, não propaganda: sem negrito, emoji, caixa alta, imagem ou botão.",
   "- Saudação: \"Olá, {{ .Subscriber.name }}. Tudo bem?\" (variável do BillionMail). Não use outras variáveis.",
   "- Ordem: saudação; remetente (\"Me chamo [Remetente] e faço parte da área de Novos Negócios do Soluções Industriais.\"); o motivo do contato, ligado ao que o lead já cotou ou ao segmento dele; a dor numa cena concreta; o fornecedor com uma credencial e 3 ou 4 itens em lista; uma pergunta de diagnóstico; um convite leve, sem compromisso; a linha \"Se preferir, também pode entrar em contato pelo WhatsApp:\" com \"Clique aqui.\" embaixo; a assinatura \"Novos Negócios | Soluções Industriais\".",
-  "- Um único gancho por carta, só com fatos verdadeiros. Ganchos do time: " + GANCHOS.flatMap(([, g]) => g).join(", ") + ".",
+  "- Um tema por carta, só com fatos verdadeiros. Classifique a carta na árvore do time: base (Metabase, quem já cotou, ou Enriquecida, leads novos), abordagem (Direta, o mesmo produto que o lead cotou, ou Indireta, outro produto ligado à cotação ou ao segmento) e tema (" + ARV_TEMAS.map(([t]) => t).join(", ") + ").",
   "- Nunca invente números, prazos, clientes nem histórico do lead.",
   "- Assuntos curtos (até uns 50 caracteres), naturais, sem promessa nem urgência (nada de \"grátis\", \"urgente\", \"última chance\").",
 ];
@@ -2016,7 +2097,7 @@ function linhaEnvioClaude(d, comFornecedor) {
   const s = instSomar([d]); const tem = temMetrica(d) && cmEnviado(d);
   const partes = [d.data_disparo ? fmtData(d.data_disparo) : "sem data", ...(comFornecedor ? [String(d.empresa || "").trim(), d.produto || ""] : []), baseNome(d)];
   if (d.assunto) partes.push(`assunto: "${String(d.assunto).trim()}"`);
-  if (d.gancho) partes.push(`gancho: ${d.gancho}`);
+  if (arvTrilha(d)) partes.push(`classificação: ${arvTrilha(d)}`); else if (d.gancho) partes.push(`gancho: ${d.gancho}`);
   if (num(d.base_limpa) != null) partes.push(`base limpa ${num(d.base_limpa)}`);
   partes.push(tem ? `entregues ${pctTxt(s.entregues, s.env)} · lido ${pctTxt(s.abertos, s.entregues)} · cliques ${pctTxt(s.cliques, s.entregues)}` : d.data_disparo > hojeLocal() ? "programado" : "sem números do BillionMail ainda");
   partes.push(`${num(d.respostas) ?? 0} resposta(s) · ${num(d.orcamentos) ?? 0} orçamento(s)`);
@@ -2041,8 +2122,8 @@ function pedidoCarta(f) {
     ...(envios.length ? envios.map((d) => linhaEnvioClaude(d)) : ["Primeiro envio deste fornecedor."]), "",
     ...naIA([], ["REGRAS DO TIME (resumo)", ...IA_REGRAS_CARTA, ""]),
     "O QUE EU PRECISO",
-    naIA("- A carta pronta para o BillionMail, com 2 ou 3 sugestões de assunto e o bloco \"Para o registro\".", "- A carta pronta para o BillionMail, com 2 ou 3 sugestões de assunto e o nome do gancho que você usou."),
-    ...(envios.length ? ["- Use um gancho e um assunto diferentes dos envios anteriores."] : []),
+    naIA("- A carta pronta para o BillionMail, com 2 ou 3 sugestões de assunto e o bloco \"Para o registro\", com a classificação da carta na árvore (base, abordagem e tema).", "- A carta pronta para o BillionMail, com 2 ou 3 sugestões de assunto e a classificação da carta na árvore (base, abordagem e tema)."),
+    ...(envios.length ? ["- Varie o tema ou a abordagem e o assunto em relação aos envios anteriores."] : []),
   ].join("\n");
 }
 function pedidoFollowup(f, d) {
@@ -2054,7 +2135,7 @@ function pedidoFollowup(f, d) {
     `Produto/serviço: ${f.produto || "[preencher]"}`,
     `Disparo: ${d.data_disparo ? fmtData(d.data_disparo) : "sem data"} · ${baseNome(d)}${d.remetente ? " · remetente " + d.remetente : ""}`,
     `Assunto original: ${d.assunto ? `"${String(d.assunto).trim()}"` : "[cole o assunto]"}`,
-    ...(d.gancho ? [`Gancho: ${d.gancho}`] : []),
+    ...(arvTrilha(d) ? [`Classificação da carta: ${arvTrilha(d)}`] : d.gancho ? [`Gancho: ${d.gancho}`] : []),
     `Números: ${tem ? `${s.env} enviados · entregues ${pctTxt(s.entregues, s.env)} · lido ${pctTxt(s.abertos, s.entregues)} · cliques ${pctTxt(s.cliques, s.entregues)}` : "ainda sem os números do BillionMail"} · ${num(d.respostas) ?? 0} resposta(s) · ${num(d.orcamentos) ?? 0} orçamento(s)`, "",
     "CARTA ORIGINAL",
     d.carta || "[cole aqui a carta que foi enviada]", "",
@@ -2086,7 +2167,7 @@ function pedidoAnalise(lista, mes) {
     "ENVIOS (data · fornecedor · produto · base · assunto · números)",
     ...ord.map((d) => linhaEnvioClaude(d, true)), "",
     "O QUE EU PRECISO",
-    "1. O que funcionou melhor (assuntos, ganchos, produtos, tipo de base) e o que não funcionou.",
+    "1. O que funcionou melhor (assuntos, classificação das cartas, produtos, tipo de base) e o que não funcionou.",
     "2. Padrões nos envios com mais respostas e orçamentos.",
     "3. Três recomendações práticas para os próximos disparos, incluindo o que testar num A/B.",
     "Considere que os volumes ainda são pequenos e diga quando uma conclusão precisa de mais envios.",
@@ -2100,14 +2181,14 @@ function paresAB(enviados) {
     if (!b) return null; usados.add(b); return [a, b];
   }).filter(Boolean);
 }
-/* Um envio em bloco, para as comparações: números, assunto, gancho e a carta. */
+/* Um envio em bloco, para as comparações: números, assunto, classificação e a carta. */
 function blocoEnvio(titulo, d, comFornecedor, nomeCarta) {
   const s = instSomar([d]); const tem = temMetrica(d); const resp = num(d.respostas) ?? 0;
   return [titulo,
     ...(comFornecedor ? [`Fornecedor: ${String(d.empresa || "").trim()}${d.produto ? " · " + d.produto : ""}`] : []),
     `Disparo: ${d.data_disparo ? fmtData(d.data_disparo) : "sem data"} · ${baseNome(d)}${num(d.base_limpa) != null ? " · base limpa " + num(d.base_limpa) : ""}${d.remetente ? " · remetente " + d.remetente : ""}`,
     `Assunto: ${d.assunto ? `"${String(d.assunto).trim()}"` : "[cole o assunto]"}`,
-    `Gancho: ${d.gancho || "não informado"}`,
+    `Classificação da carta: ${arvTrilha(d) || (d.gancho ? "gancho " + d.gancho : "não informada")}`,
     `Números: ${tem ? `${s.env} enviados · entregues ${pctTxt(s.entregues, s.env)} · lido ${pctTxt(s.abertos, s.entregues)} · cliques ${pctTxt(s.cliques, s.entregues)} · ` : "ainda sem os números do BillionMail · "}${resp} resposta(s)${tem ? ` (${pctTxt(resp, s.entregues)} dos entregues)` : ""} · ${num(d.orcamentos) ?? 0} orçamento(s)`,
     "Carta:", d.carta || `[cole aqui a carta ${nomeCarta}]`];
 }
@@ -2130,7 +2211,7 @@ function pedidoAB(f, a, b) {
     ...diferenca(a, b, "DIFERENÇA (versão B em relação à versão A)"),
     "O QUE EU PRECISO",
     "1. Qual versão foi melhor, comparando pela taxa de resposta (abertura e cliques ajudam a explicar). Diga se a diferença é grande o bastante para confiar ou se pode ser acaso, pelo tamanho de cada metade.",
-    "2. O que explica o resultado: o assunto (pesa na abertura) e a carta, ou seja, gancho, primeira linha, estrutura, oferta e convite (pesam em cliques e respostas).",
+    "2. O que explica o resultado: o assunto (pesa na abertura) e a carta, ou seja, tema, primeira linha, estrutura, oferta e convite (pesam em cliques e respostas).",
     "3. Pontos de melhoria: o que uma carta fez melhor que a outra e o que a versão que perdeu tinha de bom.",
     "4. O que levar para o próximo disparo e qual deve ser o próximo teste A/B.",
   ].join("\n");
@@ -2146,7 +2227,7 @@ function pedidoComparar(lista, i, j) {
     ...diferenca(a, b, "DIFERENÇA (envio 2 em relação ao envio 1)"),
     "O QUE EU PRECISO",
     "1. Qual envio foi melhor, comparando pela taxa de resposta (abertura e cliques ajudam a explicar). Diga se a diferença é grande o bastante para confiar.",
-    "2. Separe o que é da carta (assunto, gancho, primeira linha, estrutura, convite) do que vem do produto, do fornecedor ou da base, que não são iguais nos dois envios.",
+    "2. Separe o que é da carta (assunto, tema, primeira linha, estrutura, convite) do que vem do produto, do fornecedor ou da base, que não são iguais nos dois envios.",
     "3. Pontos de melhoria: o que a carta com melhor desempenho fez que a outra não fez, e o que dá para reaproveitar em cartas de outros fornecedores.",
     "4. Recomendações práticas para os próximos disparos.",
   ].join("\n");
@@ -2191,27 +2272,6 @@ function pedidoCzAnalise(lista, oque) {
     "Considere que os volumes são pequenos e diga quando uma conclusão precisa de mais listas.",
   ].join("\n");
 }
-/* Estudo dos ganchos: números e cartas de cada gancho, para a IA explicar o que funcionou. */
-function pedidoGanchos() {
-  const ds = ganchosDoPeriodo(); const com = ds.filter((e) => e.gancho); const m = ganchoNums(ds); const mes = state.gMes;
-  if (!com.length) return "Ainda não há envios com gancho e números do BillionMail. Preencha o gancho nos envios para fazer o estudo.";
-  const gs = [...new Set(com.map((e) => e.gancho))];
-  const linha = (e) => [`- ${fmtData(e.data)} · ${FRENTE_GANCHO[e.f]} · ${e.nome}${e.sub ? " · " + e.sub : ""}${e.assunto ? ` · assunto: "${String(e.assunto).trim()}"` : ""} · ${e.env} enviados · leitura ${pctTxt(e.abertos, e.ent)} · cliques ${pctTxt(e.cliques, e.ent)} · ${e.resp} resposta(s) · ${e.orc} orçamento(s)`,
-    ...(e.carta ? ["  Carta:", ...String(e.carta).split("\n").map((l) => "  " + l)] : ["  Carta: não registrada no painel"])].join("\n");
-  return [
-    naIA("Faça um estudo das formas de abordagem das nossas cartas de e-mail, comparando os ganchos, com as skills gerador-de-cold-mail (biblioteca de ganchos) e entregabilidade-cold-mail.", "Faça um estudo das formas de abordagem das nossas cartas de e-mail, comparando os ganchos."), "", ...naIA([], [IA_CONTEXTO, ""]),
-    "As cartas vêm de frentes diferentes: Cold mail (carta que cita o fornecedor), Reativação por produto e por segmento (carta do Soluções, sem fornecedor, para quem já cotou) e Institucional (carta do Soluções para um segmento).",
-    `PERÍODO: ${mes ? nomeMes(mes) : "todos os meses"}${state.gFrente ? ` · FRENTE: ${FRENTE_GANCHO[state.gFrente]}` : " · todas as frentes"}`,
-    `MÉDIA DOS ENVIOS DO FILTRO: ${m.n} envio(s) · leitura ${br(m.lido)}% · cliques ${br(m.cli)}% · resposta ${br(m.resp)}% dos entregues`, "",
-    ...gs.flatMap((g) => { const x = ganchoNums(com.filter((e) => e.gancho === g));
-      return [`GANCHO: ${g} (${familiaDe(g)})`, `Resumo: ${x.n} envio(s) · ${x.frentes.join(", ")} · leitura ${br(x.lido)}% · cliques ${br(x.cli)}% · resposta ${br(x.resp)}% (${x.nResp}) · ${x.orc} orçamento(s)`, ...x.lista.map(linha), ""]; }),
-    "O QUE EU PRECISO",
-    "1. O ranking dos ganchos pela taxa de resposta, dizendo quando o volume é pequeno demais para concluir.",
-    "2. Por que cada gancho teve esse desempenho: separe o assunto (leitura), a carta (cliques e respostas) e o que vem da frente, do produto ou da base.",
-    "3. O que as cartas que mais funcionaram têm em comum (primeira linha, dor, oferta, pergunta, convite) e o que as outras não têm.",
-    "4. Quais ganchos usar em cada frente (Cold mail, Reativação por produto, por segmento e Institucional), quais testar a seguir e um plano de teste A/B para confirmar.",
-  ].join("\n");
-}
 /* Reativação: o pedido do disparo novo leva a estratégia do produto ou do segmento, os disparos anteriores
    e as regras que o time já acertou. A base e os arquivos saem do guia de Reativação da skill de cold mail. */
 const IA_CONTEXTO_REAT = "Contexto: o Soluções Industriais é um marketplace B2B. A Reativação manda e-mail (pelo BillionMail) e WhatsApp para empresas que já cotaram na plataforma, mostrando outras opções do que cotaram (por produto) ou o que o segmento delas costuma comprar (por segmento). Não há um fornecedor específico: quem responde é encaminhado aos fornecedores certos.";
@@ -2219,7 +2279,7 @@ const IA_REGRAS_REAT = (k) => [
   "- Três opções de carta com estruturas diferentes (não a mesma carta com frases trocadas). Recomende uma, com nota de 1 a 10.",
   "- Carta em blocos curtos, uma ideia por parágrafo. Saudação \"Olá, {{ .Subscriber.name }}. Tudo bem?\" e o remetente da área de Novos Negócios do Soluções Industriais.",
   "- Diga que o lead já cotou com a gente, com {{ .Subscriber.produto_cotado }} (o último produto que ele cotou).",
-  "- A pergunta é de estado (\"como está…?\", \"ainda é a melhor opção?\"), não de necessidade (\"têm alguma demanda?\"). No estudo dos ganchos, ela teve três vezes mais resposta.",
+  "- A pergunta é de estado (\"como está…?\", \"ainda é a melhor opção?\"), não de necessidade (\"têm alguma demanda?\"). No estudo das cartas, ela teve três vezes mais resposta.",
   "- Apresente a plataforma assim: plataforma B2B em que vocês descrevem o que precisam e recebem propostas de vários fornecedores, tudo em um só lugar. Nunca cite número de produtos ou de fornecedores.",
   k === "produto"
     ? "- Por produto: liste as outras opções do mesmo produto em 3 tópicos, e o tipo que o lead cotou sai da lista. No BillionMail, cada tópico é um atributo (op1, op2 e op3), preenchido conforme o tipo cotado."
@@ -2251,7 +2311,7 @@ function linhaDisparoReat(d) {
   const partes = [d.data ? fmtData(d.data) : "sem data", `${p ? p.nome + " · " : ""}${seg}${d.nome || ""}`];
   if (periodoBase(d)) partes.push(`base: cotações de ${periodoBase(d)}`);
   if (d.carta) partes.push(`carta: "${String(d.carta).trim()}"`);
-  if (d.gancho) partes.push(`gancho: ${d.gancho}`);
+  if (arvTrilha(d)) partes.push(`classificação: ${arvTrilha(d)}`); else if (d.gancho) partes.push(`gancho: ${d.gancho}`);
   if (d.remetente) partes.push(`remetente: ${d.remetente}`);
   const e = num(d.base_limpa_email); const w = num(d.retorno?.whatsapp?.total);
   if (e != null || w) partes.push(`${e ?? 0} por e-mail · ${w || 0} por WhatsApp`);
@@ -2349,8 +2409,8 @@ function abrirClaude(ref) {
     titulo = `Pedir à IA · Reativação ${VISOES[k].nome.toLowerCase()}`;
     tipos = [{ k: "reat", rot: "Disparo novo", ic: "ti-send", rotSel: k === "produto" ? "Produto" : "Segmento", opcoes: alvos.map((a) => esc(a.rot)), gerar: (i = 0) => pedidoReativacao(k, alvos[i] || alvos[0]) }];
   } else if (ref === "ganchos") {
-    titulo = "Pedir à IA · estudo dos ganchos";
-    tipos = [{ k: "ganchos", rot: "Estudo dos ganchos", ic: "ti-fish-hook", gerar: pedidoGanchos }];
+    titulo = "Pedir à IA · estudo das cartas";
+    tipos = [{ k: "ganchos", rot: "Estudo das cartas", ic: "ti-hierarchy", gerar: pedidoGanchos }];
   } else if (ref === "cm-analise" || ref === "cm-comparar") {
     const mes = state.cmMes; const lista = state.cm.filter((d) => !mes || (d.data_disparo || "").startsWith(mes));
     titulo = "Pedir à IA · resultados do Cold mail";
@@ -2408,10 +2468,6 @@ async function copiarClaude(abrir) {
   if (m) m.textContent = ok ? (abrir ? `Copiado. No ${naIA("Claude", "ChatGPT")}, cole com Ctrl+V.` : "Copiado.") : "Não consegui copiar: selecione o texto e copie com Ctrl+C.";
   if (ok && abrir) window.open(naIA("https://claude.ai/new", "https://chatgpt.com/"), "_blank", "noopener");
 }
-const opcoesGancho = (sel) => {
-  const todos = GANCHOS.flatMap(([, g]) => g); const extra = sel && !todos.includes(sel) ? `<option selected>${esc(sel)}</option>` : "";
-  return `<option value="">Não informado</option>${extra}${GANCHOS.map(([fam, g]) => `<optgroup label="${esc(fam)}">${g.map((x) => `<option${x === sel ? " selected" : ""}>${esc(x)}</option>`).join("")}</optgroup>`).join("")}`;
-};
 /* Base dividida no formulário do Cold mail, contada pelo painel para não divergir:
    e-mail = base limpa deste envio (mais a outra metade, no teste A/B); WhatsApp = leads da lista do ColdZap com o mesmo ID. */
 function cmCanaisHtml(id, chave, limpaV, ab) {
@@ -2461,8 +2517,8 @@ function telaCmForm(id, chavePre) {
       ${f("tamanho_base", "Tamanho da base", "number", d.tamanho_base, ' min="0" step="1" inputmode="numeric"')}
       ${f("base_limpa", "Base limpa", "number", d.base_limpa, ' min="0" step="1" inputmode="numeric"')}
     </div></fieldset>
-    <fieldset><legend>Carta</legend><p class="note" style="margin:0">Guarde o gancho e a carta como foram para o BillionMail. O painel usa nas comparações, no estudo dos Ganchos e nos pedidos à IA.</p><div class="campos">
-      <label class="campo" for="c_gancho">Gancho<select id="c_gancho"${dis}>${opcoesGancho(d.gancho)}</select></label>
+    <fieldset><legend>Carta</legend><p class="note" style="margin:0">Classifique a carta e cole o texto como foi para o BillionMail. O painel usa nas comparações, no Estudo das cartas e nos pedidos à IA. ${ARV_NOTA}</p><div class="campos">
+      ${camposArvore("c_", d, dis)}
       <label class="campo largo" for="c_carta">Carta enviada<textarea id="c_carta" rows="8" placeholder="Cole aqui a carta, da saudação à assinatura"${dis}>${esc(d.carta || "")}</textarea></label>
     </div></fieldset>
     <fieldset><legend>BillionMail</legend><p class="note" style="margin:0">A base de cada canal vem sozinha, pelo ID do cliente. O "Enviados" já vem com a base do e-mail: troque só se o Success do BillionMail for outro número. Os percentuais, copie da tela de Analytics como aparecem (aceita vírgula).</p>
@@ -2493,6 +2549,7 @@ async function salvarCm(form) {
   const n = (k) => { const x = v(k); return x === "" || isNaN(+x) ? null : Math.max(0, Math.round(+x)); };
   const p = (k) => { const x = v(k).replace("%", "").replace(",", "."); return x === "" || isNaN(+x) ? null : Math.min(100, Math.max(0, Math.round(+x * 100) / 100)); };
   if (!v("empresa")) { aviso("Informe o fornecedor.", true); $("c_empresa").focus(); return; }
+  { const fa = faltaArvore("c_", lerArvore("c_")); if (fa) { aviso(fa, true); return; } }
   const agora = new Date().toISOString();
   const metricas = p("delivered_pct") != null || p("opened_pct") != null || p("clicked_pct") != null;
   const orcs = orcDoForm(); const tirar = (form.dataset.orcTirar || "").split(",").filter(Boolean);
@@ -2502,7 +2559,7 @@ async function salvarCm(form) {
   const dados = {
     frente: "coldmail", empresa: v("empresa"), chave: v("chave"), produto: v("produto"), solicitante: v("solicitante"),
     data_solicitacao: v("data_solicitacao"), data_disparo: v("data_disparo"), base_ab: v("base_ab") || "Inteira",
-    remetente: v("remetente"), assunto: v("assunto"), gancho: v("gancho"), carta: v("carta"), base_link: v("base_link"), tamanho_base: n("tamanho_base"), base_limpa: n("base_limpa"),
+    remetente: v("remetente"), assunto: v("assunto"), ...lerArvore("c_"), carta: v("carta"), base_link: v("base_link"), tamanho_base: n("tamanho_base"), base_limpa: n("base_limpa"),
     bm: { enviados: ($("c_enviados")?.dataset.auto === "1" ? null : n("enviados")) ?? (metricas ? n("base_limpa") : null), delivered_pct: p("delivered_pct"), opened_pct: p("opened_pct"), clicked_pct: p("clicked_pct"), bounced_pct: p("bounced_pct") },
     respostas: n("respostas"), orcamentos: nOrc, obs: v("obs"), atualizado_em: agora,
   };
@@ -2603,7 +2660,7 @@ const GLOSSARIO = [
   ["ti-database", "Tamanho da base e base limpa", "Tamanho da base: leads encontrados antes da limpeza. Base limpa: os que ficaram e receberam o e-mail."],
   ["ti-arrows-split", "Base dividida", "No cold mail, a base do fornecedor vai em parte pelo e-mail (base limpa) e em parte pelo WhatsApp (lista do ColdZap). O painel soma as duas pelo ID do cliente."],
   ["ti-alert-triangle", "Bounce", "E-mails que voltaram. Abaixo de 2% é saudável; de 2% a 5%, atenção; acima de 5%, a base está suja."],
-  ["ti-fish-hook", "Gancho", "A forma de abordar o lead na carta. A biblioteca tem os ganchos do time, em famílias."],
+  ["ti-hierarchy", "Árvore da carta", "A classificação de cada envio no Estudo das cartas, em 3 níveis: a base (Metabase ou Enriquecida), a abordagem (Direta ou Indireta) e o tema da carta. Os envios antigos guardam também o gancho, que era a classificação anterior."],
 ];
 /* Guia do painel, na Estratégia: para quem está chegando, o que cada parte faz e como usar. Tópicos curtos; cada item abre com um clique. */
 const GUIA_PAINEL = [
@@ -2615,7 +2672,7 @@ const GUIA_PAINEL = [
       "<b>Salvar em PDF</b> leva os números para uma reunião (quem tem permissão também baixa em Excel)."] },
     { ic: "ti-mail-forward", titulo: "Registrar um cold mail", serve: "Cada envio por fornecedor, do pedido ao resultado.", ir: "coldmail", rotIr: "Abrir o Cold mail", passos: [
       "<b>Novo cold mail</b>: fornecedor, ID do cliente, produto, data do disparo e a base (inteira ou metades A e B).",
-      "Escolha o <b>Gancho</b> e cole a <b>Carta enviada</b>: é o que alimenta o estudo dos Ganchos e as comparações.",
+      "Classifique a carta (<b>Base</b>, <b>Abordagem</b> e <b>Tema</b>) e cole a <b>Carta enviada</b>: é o que alimenta o Estudo das cartas e as comparações.",
       "Depois do envio, abra o fornecedor, clique em <b>Editar</b> e lance os números da tela de Analytics do BillionMail.",
       "Para uma nova campanha do mesmo fornecedor, use <b>Novo envio deste fornecedor</b>."] },
     { ic: "ti-arrows-split", titulo: "Base dividida: e-mail e WhatsApp", serve: "A base do fornecedor se divide entre Cold mail e ColdZap, e o painel conta as duas partes.", passos: [
@@ -2625,6 +2682,7 @@ const GUIA_PAINEL = [
       "Se o WhatsApp aparecer com “—”, confira se o ID está igual nos dois lados."] },
     { ic: "ti-brand-whatsapp", titulo: "Montar a lista do ColdZap", serve: "A parte da base que vai pelo WhatsApp, acompanhada lead a lead.", ir: "coldzap", rotIr: "Abrir o ColdZap", passos: [
       "<b>Nova lista</b>: puxe o fornecedor do Cold mail e suba a planilha (Excel ou CSV) com os leads.",
+      "Confira a classificação da mensagem (base, abordagem e tema): ela vem do e-mail do mesmo fornecedor.",
       "O painel monta um lead por linha, com o link da conversa e a mensagem.",
       "Marque o envio (enviado ou número não existe), a resposta e se virou orçamento.",
       "Para acrescentar leads depois, use <b>Editar lista ou acrescentar leads</b>: quem já está na lista não repete."] },
@@ -2643,19 +2701,19 @@ const GUIA_PAINEL = [
       "No <b>Novo disparo</b>, informe o período da base (cotações de … até …). O formulário mostra as bases já usadas no mesmo produto ou segmento e avisa quando o período se cruza, para não mandar de novo para os mesmos leads.",
       "No <b>Funil do e-mail</b> do disparo, digite o total de respostas e de orçamentos do e-mail; logo abaixo, registre cada orçamento gerado.",
       "Institucional: <b>Novo disparo institucional</b> com o segmento, a base e os números do BillionMail.",
-      "Nos dois, preencha o gancho e a carta: eles também entram no estudo dos Ganchos."] },
+      "Nos dois, classifique a carta (base, abordagem e tema) e cole o texto: eles também entram no Estudo das cartas."] },
   ]],
   ["Leitura e melhoria", [
-    { ic: "ti-fish-hook", titulo: "Ganchos", serve: "Quais formas de abordar a carta trazem mais respostas, em todas as frentes de e-mail.", ir: "ganchos", rotIr: "Abrir os Ganchos", passos: [
-      "No menu <b>Painel › Ganchos</b>, escolha o período e a frente (Cold mail, Reativação por produto ou por segmento, Institucional).",
-      "O ranking ordena pela taxa de resposta e explica o que diferenciou cada gancho.",
-      "<b>Envios sem gancho</b> lista o que falta preencher para entrar no estudo.",
-      "A <b>Biblioteca</b> mostra todos os ganchos do time e marca os que ainda não foram testados.",
+    { ic: "ti-hierarchy", titulo: "Estudo das cartas", serve: "Qual base, qual abordagem e qual tema de carta trazem mais resposta, em cada frente.", ir: "ganchos", rotIr: "Abrir o Estudo das cartas", passos: [
+      "No menu <b>Painel › Estudo das cartas</b>, escolha a frente (Cold mail, ColdZap, Reativação ou Institucional), o canal e o período.",
+      "A árvore abre nível por nível: <b>Base › Abordagem › Tema</b>. Cada ramo mostra a taxa de resposta, os envios, as respostas e os orçamentos; a barra compara com o ramo que mais respondeu.",
+      "<b>Por tema</b> junta os envios de cada tema na frente e mostra a taxa da abordagem Direta e da Indireta lado a lado.",
+      "<b>Envios sem classificação</b> lista o que falta classificar para entrar no estudo.",
       "Com pouco volume, o painel avisa: trate como pista, não como conclusão."] },
     { ic: "ti-arrows-diff", titulo: "Comparar cartas e testes A/B", serve: "Entender por que uma carta foi melhor que a outra.", passos: [
       "Teste A/B (mesmo fornecedor, base em metades A e B): no fornecedor, <b>Pedir à IA › Comparar A/B</b>.",
       "Entre fornecedores: na tela do Cold mail, <b>Comparar envios</b> e escolha os dois.",
-      "A comparação vale pela taxa de resposta; abertura e cliques ajudam a explicar. Assunto, gancho e carta de cada um vão junto."] },
+      "A comparação vale pela taxa de resposta; abertura e cliques ajudam a explicar. Assunto, classificação e carta de cada um vão junto."] },
     { ic: "ti-alert-triangle", titulo: "Saúde do envio", serve: "O teste antes de disparar e o aviso quando a base ou a carta estão com problema.", passos: [
       "Antes de disparar, envie a carta pelo BillionMail para o endereço do <b>Mail-Tester</b> (mail-tester.com). Com nota 9 ou mais, pode disparar; abaixo de 9, corrija antes. Anote a nota na observação do disparo.",
       "Bounce abaixo de 2% é saudável; de 2% a 5%, atenção; acima de 5%, limpe a base antes do próximo disparo.",
@@ -2668,7 +2726,7 @@ const GUIA_PAINEL = [
   ]],
   ["IA e acesso", [
     { ic: "ti-sparkles", titulo: "Pedir à IA", serve: "O painel monta o pedido com os dados que já tem; você só cola na IA. Sem custo e sem login novo.", passos: [
-      "Clique em <b>Pedir à IA</b> ou <b>Analisar com IA</b> e escolha o tipo: carta nova, follow-up, comparar A/B, revisar risco de spam, análise, estudo dos ganchos ou mensagem de WhatsApp.",
+      "Clique em <b>Pedir à IA</b> ou <b>Analisar com IA</b> e escolha o tipo: carta nova, follow-up, comparar A/B, revisar risco de spam, análise, estudo das cartas ou mensagem de WhatsApp.",
       "Em <b>Vou usar no</b>, escolha Claude ou ChatGPT (ou outra IA): o pedido se ajusta.",
       "Complete o que estiver entre [colchetes], clique em <b>Copiar e abrir</b> e cole com Ctrl+V.",
       "No ChatGPT, para cartas, use o Projeto que tem o arquivo “Regras do time · cold mail”.",
@@ -2794,14 +2852,14 @@ function blocoResumo(mesSel) {
   const eEnv = soma(em, "env"); const wEnv = soma(wa, "env");
   if (eEnv && wEnv) { const te = pct(soma(em, "resp"), eEnv); const tw = pct(soma(wa, "resp"), wEnv); const x = te ? tw / te : 0;
     itens.push({ ic: "ti-arrows-split", t: `Taxa de resposta: <b>${br(tw)}%</b> no WhatsApp e <b>${br(te)}%</b> no e-mail${x >= 1.5 ? `: a do WhatsApp foi ${br(x >= 10 ? Math.round(x) : Math.round(x * 10) / 10)}x a do e-mail` : te > tw * 1.5 ? ": o e-mail respondeu melhor" : ""}.` }); }
-  /* 3. Melhor e-mail do mês e 4. gancho que mais respondeu (só envios com números da plataforma) */
+  /* 3. Melhor e-mail do mês e 4. tema de carta que mais respondeu (só envios com números da plataforma) */
   const doMes = enviosEstudo().filter((e) => String(e.data).startsWith(mes) && e.ent > 0);
   const bons = doMes.filter((e) => e.ent >= 100);
   if (bons.length > 1) { const b = [...bons].sort((a, z) => pct(z.resp, z.ent) - pct(a.resp, a.ent) || z.orc - a.orc)[0];
     if (b.resp) itens.push({ ic: "ti-trophy", t: `Melhor e-mail: <b>${esc(b.nome)}</b> (${[b.sub, FRENTE_GANCHO[b.f]].filter(Boolean).map(esc).join(", ")}), com ${br(pct(b.resp, b.ent))}% de resposta${b.orc ? ` e ${b.orc} orçamento(s)` : ""}.`, ir: b.ir }); }
-  const com = doMes.filter((e) => e.gancho);
-  const gs = [...new Set(com.map((e) => e.gancho))].map((g) => ({ g, ...ganchoNums(com.filter((e) => e.gancho === g)) })).sort((a, b) => b.resp - a.resp);
-  if (gs.length > 1 && gs[0].nResp) itens.push({ ic: "ti-fish-hook", t: `Gancho com mais resposta: <b>${esc(gs[0].g)}</b>, ${br(gs[0].resp)}% contra ${br(gs[gs.length - 1].resp)}% de ${esc(gs[gs.length - 1].g)}${gs[0].n < 3 || gs[0].nResp < 5 ? " (pouco volume: trate como pista)" : ""}.`, ir: "ganchos" });
+  const com = doMes.filter((e) => e.arv?.tema);
+  const gs = [...new Set(com.map((e) => e.arv.tema))].map((g) => ({ g, ...arvNums(com.filter((e) => e.arv.tema === g)) })).sort((a, b) => b.taxa - a.taxa);
+  if (gs.length > 1 && gs[0].resp) itens.push({ ic: "ti-hierarchy", t: `Tema de carta com mais resposta no e-mail: <b>${esc(gs[0].g)}</b>, ${br(gs[0].taxa)}% contra ${br(gs[gs.length - 1].taxa)}% de ${esc(gs[gs.length - 1].g)}${arvPoucoVolume(gs[0]) ? " (pouco volume: trate como pista)" : ""}.`, ir: "ganchos" });
   /* 5. O que precisa de atenção: bounce alto e leitura baixa */
   const comNum = [...state.cm.map((d) => ({ d, ir: `cmf:${cmK(d)}` })), ...state.inst.map((d) => ({ d, ir: `inst:${d.id}` }))].filter((x) => String(x.d.data_disparo || "").startsWith(mes));
   const bounce = comNum.filter((x) => saudeEnvio(x.d).some((a) => a.nivel === "bad"));
@@ -3435,13 +3493,14 @@ document.addEventListener("change", (ev) => {
   const el = ev.target;
   if (["orcMes", "orcCanal"].includes(el.id)) { state[el.id] = el.value; return render(); }
   if (el.id === "gMes") { state.gMes = el.value; return render(); }
-  if (el.id === "gFrente") { state.gFrente = el.value; return render(); }
+  if (el.id === "gFrente") { state.gFrente = el.value; state.gCanal = ""; return render(); }
+  if (el.id === "gCanal") { state.gCanal = el.value; return render(); }
   if (el.id === "claudeEnvio") { pedidoAtual.envio = +el.value || 0; return preencherClaude(); }
   if (el.id === "claudeEnvio2") { pedidoAtual.envio2 = +el.value || 0; return preencherClaude(); }
   if (el.id === "z_arquivo") { const f = el.files?.[0]; el.value = ""; return czLerArquivo(f); }
   if (el.id === "z_folha" && state.czUp?.wb) { state.czUp.folha = el.value; czCarregarFolha(); const b = $("czPrevia"); if (b) b.innerHTML = czPreviaHtml(); return; }
   if (el.dataset.czmap && state.czUp?.mapa) { state.czUp.mapa[el.dataset.czmap] = el.value; return czRenderResumo(); }
-  if (el.id === "z_cm") { const fo = cmFornecedores().find((x) => x.k === el.value); if (fo) [["empresa", fo.empresa], ["chave", fo.chave], ["produto", fo.produto], ["solicitante", fo.solicitante]].forEach(([k, val]) => { const i = $("z_" + k); if (i) i.value = val || ""; }); return; }
+  if (el.id === "z_cm") { const fo = cmFornecedores().find((x) => x.k === el.value); if (fo) [["empresa", fo.empresa], ["chave", fo.chave], ["produto", fo.produto], ["solicitante", fo.solicitante], ...Object.entries(cmArvUltima(fo))].forEach(([k, val]) => { const i = $("z_" + k); if (i) i.value = val || ""; }); return; }
   if (el.id === "fCanal") { state.canal = el.value; return renderLeadsSomente(); }
   if (el.id === "fStatus") { state.status = el.value; return renderLeadsSomente(); }
   if (el.id === "fEnvio") { state.envio = el.value; return renderCzLeads(); }
