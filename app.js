@@ -9,12 +9,11 @@ const ARV_BASES = [["Metabase", "Quem já cotou na plataforma (consulta do Metab
 const ARV_ABORDAGENS = [["Direta", "Oferece o mesmo produto ou serviço que o lead cotou."], ["Indireta", "Oferece outro produto ou serviço, ligado à última cotação ou ao segmento do lead."]];
 const ARV_TEMAS = [
   ["Regionalização", "Fornecedor perto, que atende a região do lead."],
-  ["Lote mínimo", "Pedido pequeno ou variado, sem quantidade mínima alta."],
+  ["Lote mínimo", "A quantidade do pedido: o mínimo com que o fornecedor trabalha, ou o fato de ele atender pedidos pequenos."],
   ["Demanda pontual", "Locação ou serviço eventual, para a necessidade que aparece e some."],
   ["Reposição", "Compra ou manutenção que se repete e não pode faltar."],
   ["Época do ano", "Safra, virada do ano ou outra época forte do segmento."],
   ["Mais opções", "Outros tipos do mesmo produto, outros itens da operação ou outro fornecedor."],
-  ["PF ou PJ", "Ainda a definir com o time."],
 ];
 const ARV_NIVEIS = [["base", "Base", ARV_BASES], ["abordagem", "Abordagem", ARV_ABORDAGENS], ["tema", "Tema da carta", ARV_TEMAS]];
 const arvDe = (d) => ({ base: d?.arvore_base || "", abordagem: d?.arvore_abordagem || "", tema: d?.arvore_tema || "" });
@@ -1678,7 +1677,7 @@ function telaGanchos() {
       : vazio("ti-hierarchy", ds.length ? "Nenhum envio classificado nesta frente." : "Nenhum envio com números nesta frente ainda.", ds.length ? "Classifique os envios abaixo (base, abordagem e tema) para eles entrarem na árvore." : email ? "Os envios entram quando o e-mail já saiu e tem os números do BillionMail." : "As listas entram quando já têm mensagens marcadas como enviadas."))}
     ${temas.length ? secao("h-gt", "ti-list-numbers", "Por tema", "Todos os envios do tema nesta frente", tabTemas) : ""}
     ${sem.length && state.podeEditar ? secao("h-gs", "ti-pencil", "Envios sem classificação", `${sem.length} envio(s) com números`, `<p class="note" style="margin:0 0 8px">Classifique estes envios (base, abordagem e tema) para eles entrarem no estudo.</p><ul class="g-sem">${sem.map((e) => `<li>${e.editar ? `<button type="button" class="linkbtn" data-ir="${esc(e.editar)}">` : ""}${fmtData(e.data)} · ${esc(e.nome)}${e.sub ? " · " + esc(e.sub) : ""}${e.editar ? "</button>" : ""}</li>`).join("")}</ul>`) : ""}
-    ${secao("h-gb", "ti-books", "Os níveis da árvore", `${ARV_TEMAS.filter(([t]) => !usados.has(t)).length} tema(s) ainda sem envio`, niveis)}
+    ${secao("h-gb", "ti-books", "Os níveis da árvore", (() => { const n = ARV_TEMAS.filter(([t]) => !usados.has(t)).length; return n ? `${n} tema(s) ainda sem envio` : "Todos os temas já têm envio"; })(), niveis)}
   </div>`;
 }
 /* Pedido à IA: a árvore da frente e do canal escolhidos, com os números e as cartas de cada ramo. */
