@@ -495,7 +495,7 @@ function telaFidManual(d, p) {
       ${d.remetente ? `<div><dt>Remetente</dt><dd>${esc(d.remetente)}</dd></div>` : ""}
       ${baseDisparo(d)}
       <div><dt>Canais</dt><dd>${num(d.base_limpa_email) ?? 0} por e-mail · ${mm.whatsapp.total} por WhatsApp</dd></div>
-      ${d.carta ? `<div class="largo"><dt>Carta</dt><dd>${esc(d.carta)}</dd></div>` : ""}
+      ${d.carta || d.carta_texto ? `<div class="largo"><dt>Carta</dt><dd>${d.carta ? `Assunto: ${esc(d.carta)}` : ""}${d.carta_texto ? `<details class="carta-env"${d.carta ? ' style="margin-top:6px"' : ""}><summary>Ver a carta</summary><div class="carta-txt">${esc(String(d.carta_texto).trim())}</div></details>` : ""}</dd></div>` : ""}
       ${arvTrilha(d) ? `<div class="largo"><dt>Classificação da carta</dt><dd>${esc(arvTrilha(d))}</dd></div>` : ""}
       ${d.obs ? `<div class="largo"><dt>Observação</dt><dd>${esc(d.obs)}</dd></div>` : ""}
     </dl>
