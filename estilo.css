@@ -866,3 +866,15 @@ input[type="checkbox"] { accent-color: var(--marinho-ativo); width: 16px; height
 .arv-vazio .arv-nome b { color: var(--ink-2); }
 .arv-temas td small, .arv-temas td .note { color: var(--muted); font-size: 12px; }
 @media (max-width: 640px) { .arv-barra { flex-basis: 100%; max-width: none; } .arv-filhos { padding-left: 12px; } }
+
+/* Retorno ao solicitante (Cold mail): "A responder" em laranja, "Respondida" em verde. Na operação viram botão. */
+.chip.pendente { background: var(--f-inst-soft); color: var(--f-inst); }
+button.chip { border: 0; cursor: pointer; font: 500 12px var(--body); }
+button.chip:hover, button.chip:focus-visible { box-shadow: inset 0 0 0 1px currentColor; outline: none; }
+.tabela-forn td.retorno { white-space: nowrap; }
+.filtro-retorno { display: inline-flex; align-items: center; gap: 6px; border: 1px solid var(--line); background: var(--surface); color: var(--f-inst); font: 600 12px var(--body); padding: 5px 11px; border-radius: 999px; cursor: pointer; }
+.filtro-retorno:hover, .filtro-retorno:focus-visible { border-color: var(--f-inst); outline: none; }
+.filtro-retorno.on { background: var(--f-inst-soft); border-color: var(--f-inst); }
+.filtro-retorno i { font-size: 14px; }
+.retorno-ok { display: inline-flex; align-items: center; gap: 6px; }
+.retorno-ok i { color: var(--ok); font-size: 15px; }

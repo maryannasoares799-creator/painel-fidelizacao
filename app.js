@@ -38,7 +38,7 @@ const cmArvUltima = (fo) => { const u = (fo?.envios || []).filter(arvCompleta).p
 const state = {
   pastas: [], estrategia: null, disparos: [], leads: [], bases: {}, inst: [], cm: [], cz: [], czFid: [], czLeads: [], carregado: {}, czSel: new Set(), fidSel: new Set(),
   downloads: null, leadsOk: false, czOk: false, orcs: [], orcOk: false, orcErro: false, podeEditar: true, rota: { tipo: "inicio" }, vista: "caixas",
-  busca: "", canal: "", status: "", envio: "", leadsAberto: false, instMes: "", geralMes: "", cmMes: "", czMes: "", gMes: "", gFrente: "", gCanal: "", editMeta: false, fidMes: "", cmBusca: "", czBuscaLista: "", instBusca: "",
+  busca: "", canal: "", status: "", envio: "", leadsAberto: false, instMes: "", geralMes: "", cmMes: "", czMes: "", gMes: "", gFrente: "", gCanal: "", editMeta: false, fidMes: "", cmBusca: "", cmRetorno: "", czBuscaLista: "", instBusca: "",
   orcMes: "", orcCanal: "", orcBusca: "",
 };
 let db = null; let iniciado = false;
@@ -1742,10 +1742,48 @@ const linhaCm = (d) => { const s = instSomar([d]); const temNum = temMetrica(d);
 
 /* Situação do fornecedor: o envio de hoje, o próximo programado, o que falta lançar ou o último enviado. */
 const cmSitForn = (f) => { const hojeE = f.envios.find((d) => cmSituacao(d).k === "hoje"); return hojeE ? cmSituacao(hojeE) : f.programados.length ? cmSituacao(f.programados[0]) : f.semMetricas.length ? cmSituacao(f.semMetricas[0]) : cmSituacao(f.envios[f.envios.length - 1]); };
+/* Retorno ao solicitante: o cold mail é pedido por outro time, e no fim da semana a operação responde com o disparo feito e as
+   métricas. Cada envio guarda a data do retorno (retorno_em); o fornecedor fica "A responder" enquanto algum envio já feito não
+   tiver retorno. Envio ainda não feito (programado ou sem data) não entra. */
+const cmRetorno = (f) => { const feitos = f.envios.filter(cmEnviado); if (!feitos.length) return { k: "aguardando" };
+  const falta = feitos.filter((d) => !d.retorno_em); const datas = feitos.map((d) => d.retorno_em).filter(Boolean).sort();
+  return falta.length ? { k: "pendente", falta } : { k: "ok", data: datas[datas.length - 1] }; };
+/* Botão (operação) ou etiqueta (leitura) do retorno. Na caixa do fornecedor é só etiqueta, porque a caixa inteira já é um botão. */
+function cmRetornoHtml(f, botao) {
+  const r = cmRetorno(f); if (r.k === "aguardando") return botao ? `<span class="note">Aguardando envio</span>` : "";
+  const pode = botao && state.podeEditar; const emp = esc(f.empresa || "este fornecedor");
+  if (r.k === "pendente") return pode
+    ? `<button type="button" class="chip pendente sem-ponto" data-retorno="${esc(f.k)}" title="Clique quando responder ao solicitante (disparo feito e métricas)" aria-label="Marcar a solicitação de ${emp} como respondida"><i class="ti ti-circle-dashed" aria-hidden="true"></i>A responder</button>`
+    : `<span class="chip pendente sem-ponto"><i class="ti ti-circle-dashed" aria-hidden="true"></i>A responder</span>`;
+  const quando = fmtData(r.data);
+  return pode
+    ? `<button type="button" class="chip ok sem-ponto" data-retorno-desfazer="${esc(f.k)}" title="Respondida em ${quando}. Clique para desmarcar" aria-label="Respondida em ${quando}. Desmarcar o retorno de ${emp}"><i class="ti ti-circle-check" aria-hidden="true"></i>Respondida ${quando.slice(0, 5)}</button>`
+    : `<span class="chip ok sem-ponto" title="Respondida em ${quando}"><i class="ti ti-circle-check" aria-hidden="true"></i>Respondida ${quando.slice(0, 5)}</span>`;
+}
+/* Marca (hoje) os envios feitos sem retorno, ou desmarca o último retorno. Muda na tela na hora e volta atrás se o banco recusar. */
+async function cmMarcarRetorno(k, marcar) {
+  if (!state.podeEditar) return;
+  const f = cmFornecedores().find((x) => x.k === k); if (!f) return; const r = cmRetorno(f); let alvo, valor;
+  if (marcar) { if (r.k !== "pendente") return; alvo = r.falta; valor = hojeLocal(); }
+  else {
+    if (r.k !== "ok") return;
+    if (!window.confirm(`Desmarcar o retorno de ${f.empresa || "este fornecedor"}?\n\nA solicitação volta para "A responder".`)) return;
+    alvo = f.envios.filter((d) => d.retorno_em === r.data); valor = null;
+  }
+  const antes = alvo.map((d) => [d, d.retorno_em]); const redesenhar = () => ($("cmLista") ? renderCmLista() : render());
+  alvo.forEach((d) => { d.retorno_em = valor; }); redesenhar();
+  try { const lote = db.batch(); alvo.forEach((d) => lote.update(db.collection("institucional").doc(d.id), { retorno_em: valor })); await lote.commit(); }
+  catch (e) {
+    antes.forEach(([d, v]) => { d.retorno_em = v; }); redesenhar();
+    const msg = semPermissao(e) ? "Você tem acesso só de leitura a este painel." : "Não foi possível salvar o retorno. Tente de novo em alguns segundos.";
+    if (semPermissao(e)) state.podeEditar = false;
+    window.alert(msg);
+  }
+}
 const cmCardForn = (f) => { const sit = cmSitForn(f);
     return `<button type="button" class="card cm" data-ir="cmf:${esc(f.k)}">
       <div class="top"><div><div class="nome">${esc(f.empresa || "Sem nome")}</div><div class="sub">${esc(f.chave || "sem ID")}${f.produto ? " · " + esc(f.produto) : ""}</div></div><span class="ico-frente" aria-hidden="true"><i class="ti ti-mail-forward"></i></span></div>
-      <div style="display:flex;flex-wrap:wrap;gap:6px">${sit.chip}${f.envios.length > 1 ? `<span class="chip neutro sem-ponto">${f.envios.length} envios (${f.envios.map((d) => d.base_ab === "A" || d.base_ab === "B" ? d.base_ab : "inteira").join(" e ")})</span>` : `<span class="chip neutro sem-ponto">${baseNome(f.envios[0])}</span>`}</div>
+      <div style="display:flex;flex-wrap:wrap;gap:6px">${sit.chip}${cmRetornoHtml(f, false)}${f.envios.length > 1 ? `<span class="chip neutro sem-ponto">${f.envios.length} envios (${f.envios.map((d) => d.base_ab === "A" || d.base_ab === "B" ? d.base_ab : "inteira").join(" e ")})</span>` : `<span class="chip neutro sem-ponto">${baseNome(f.envios[0])}</span>`}</div>
       <div class="stats"><div class="stat"><b>${f.s.limpa || f.envios.reduce((a, d) => a + (num(d.base_limpa) || 0), 0)}</b><span>base limpa</span></div><div class="stat"><b>${f.s.entregues ? br(pct(f.s.abertos, f.s.entregues)) + "%" : "—"}</b><span>lido</span></div><div class="stat"><b>${f.envios.some((d) => num(d.respostas) != null) ? f.resp : "—"}/${f.envios.some((d) => num(d.orcamentos) != null) ? f.orc : "—"}</b><span>respostas/orç.</span></div></div>
       <span class="go">Abrir fornecedor <i class="ti ti-arrow-right" aria-hidden="true"></i></span></button>`; };
 /* Modo lista: uma tabela com tudo, uma linha por fornecedor. Quem teve envios A e B aparece somado; cada envio fica na ficha.
@@ -1764,9 +1802,10 @@ function cmTabelaForn(forn) {
       <td><div class="who"><button type="button" class="linkbtn forn" data-ir="cmf:${esc(f.k)}">${esc(f.empresa || "Sem nome")}</button><small title="${esc(f.produto || "")}">${esc(f.chave || "sem ID")}${f.produto ? " · " + esc(f.produto) : ""}</small></div></td>
       <td class="base">${cmBases(f)}</td>
       <td>${chipCmCurto(sit.k)}</td>
+      <td class="retorno">${cmRetornoHtml(f, true)}</td>
       <td class="num">${limpa || "—"}</td><td class="num">${tr(f.s.entregues)}</td><td class="num">${tr(br(pct(f.s.abertos, f.s.entregues)) + "%")}</td><td class="num">${tr(f.s.cliques)}</td>
       <td class="num">${f.envios.some((d) => num(d.respostas) != null) ? f.resp : "—"}</td><td class="num">${f.envios.some((d) => num(d.orcamentos) != null) ? f.orc : "—"}</td></tr>`; };
-  return `<div class="tbl-wrap"><table class="tabela-forn"><thead><tr><th>Disparo em</th><th>Fornecedor</th><th>Base</th><th>Situação</th><th class="num">Base limpa</th><th class="num">Entregues</th><th class="num">% lido</th><th class="num">Cliques</th><th class="num">Respostas</th><th class="num">Orçamentos</th></tr></thead>
+  return `<div class="tbl-wrap"><table class="tabela-forn"><thead><tr><th>Disparo em</th><th>Fornecedor</th><th>Base</th><th>Situação</th><th>Retorno</th><th class="num">Base limpa</th><th class="num">Entregues</th><th class="num">% lido</th><th class="num">Cliques</th><th class="num">Respostas</th><th class="num">Orçamentos</th></tr></thead>
     <tbody>${forn.map(linha).join("")}</tbody></table></div>`;
 }
 /* Busca do Cold mail: fornecedor, ID do cliente, produto, solicitante, assunto ou data, sem diferença de acento ou maiúscula.
@@ -1779,21 +1818,29 @@ const cmBate = (d) => bateBusca(state.cmBusca, [d.empresa, String(d.chave || "")
    só com o envio do mês). "Todos os meses" mostra todos. */
 function cmFiltrados() {
   const mes = state.cmMes; const todos = cmFornecedores(mes ? state.cm.filter((d) => String(d.data_disparo || "").startsWith(mes)) : state.cm);
-  return { todos, forn: todos.filter((f) => f.envios.some(cmBate)) };
+  return { todos, forn: todos.filter((f) => f.envios.some(cmBate) && (!state.cmRetorno || cmRetorno(f).k === "pendente")) };
 }
 const cmContagem = ({ todos, forn }) => { const noMes = state.cmMes ? ` em ${nomeMes(state.cmMes).toLowerCase()}` : "";
-  return state.cmBusca.trim() ? `${forn.length} de ${todos.length} fornecedor(es)${noMes}` : `${todos.length} fornecedor(es)${noMes} · mais recentes primeiro`; };
+  return state.cmBusca.trim() || state.cmRetorno ? `${forn.length} de ${todos.length} fornecedor(es)${noMes}` : `${todos.length} fornecedor(es)${noMes} · mais recentes primeiro`; };
+/* Filtro rápido das solicitações sem retorno. Conta sobre o período escolhido. */
+function cmRetornoFiltro({ todos }) {
+  const n = todos.filter((f) => cmRetorno(f).k === "pendente").length; const on = state.cmRetorno === "pendente";
+  if (!n && !on) return todos.some((f) => cmRetorno(f).k === "ok") ? `<span class="note retorno-ok"><i class="ti ti-circle-check" aria-hidden="true"></i>Todas as solicitações respondidas</span>` : "";
+  return `<button type="button" class="filtro-retorno${on ? " on" : ""}" data-retorno-filtro aria-pressed="${on}" title="${on ? "Mostrar todos os fornecedores" : "Mostrar só as solicitações sem retorno"}"><i class="ti ti-circle-dashed" aria-hidden="true"></i>${n} a responder${on ? `<i class="ti ti-x" aria-hidden="true"></i>` : ""}</button>`;
+}
 function cmListaHtml({ todos, forn }) {
+  if (state.cmRetorno && todos.length && !forn.length && !state.cmBusca.trim()) return vazio("ti-circle-check", "Nenhuma solicitação a responder.", "Todos os disparos já feitos tiveram retorno ao solicitante.");
   if (!todos.length && state.cmMes) return vazio("ti-calendar-off", `Nenhum envio em ${nomeMes(state.cmMes).toLowerCase()}.`, "Escolha outro mês ou “Todos os meses” no Período.");
   if (!forn.length) return vazio("ti-search-off", "Nenhum fornecedor encontrado.", `Nada com “${esc(state.cmBusca.trim())}”${state.cmMes ? ` em ${nomeMes(state.cmMes).toLowerCase()}` : ""}. Confira o nome, busque pelo ID do cliente ou escolha “Todos os meses”.`);
   return state.vista === "lista" ? cmTabelaForn(forn) : `<div class="grid-cards">${forn.map(cmCardForn).join("")}</div>`;
 }
-const cmBuscaBarra = (fl) => `<div class="busca-barra"><label class="busca-campo" for="cmBusca"><i class="ti ti-search" aria-hidden="true"></i><input type="search" id="cmBusca" value="${esc(state.cmBusca)}" placeholder="Buscar por fornecedor, ID do cliente ou produto" aria-label="Buscar fornecedor" autocomplete="off"></label><span class="note" id="cmContagem" role="status">${cmContagem(fl)}</span></div>`;
+const cmBuscaBarra = (fl) => `<div class="busca-barra"><label class="busca-campo" for="cmBusca"><i class="ti ti-search" aria-hidden="true"></i><input type="search" id="cmBusca" value="${esc(state.cmBusca)}" placeholder="Buscar por fornecedor, ID do cliente ou produto" aria-label="Buscar fornecedor" autocomplete="off"></label><span id="cmRetornoFiltro">${cmRetornoFiltro(fl)}</span><span class="note" id="cmContagem" role="status">${cmContagem(fl)}</span></div>`;
 /* Redesenha só a lista e a tabela, sem tirar o cursor do campo de busca. */
 function renderCmLista() {
   const l = $("cmLista"); if (!l) return render();
   const fl = cmFiltrados(); l.innerHTML = cmListaHtml(fl);
   const c = $("cmContagem"); if (c) c.textContent = cmContagem(fl);
+  const rf = $("cmRetornoFiltro"); if (rf) rf.innerHTML = cmRetornoFiltro(fl);
 }
 
 function telaColdmail() {
@@ -1833,7 +1880,7 @@ function telaCmFornecedor(k) {
   const envio = (d) => { const s = instSomar([d]); const sit = cmSituacao(d); const tem = temMetrica(d);
     return `<article class="envio cm" aria-label="${baseNome(d)}">
       <div class="envio-top"><div><b>${baseNome(d)}</b><span class="note">${d.data_disparo ? (sit.k === "programado" ? "Programado para " : "Disparo em ") + fmtData(d.data_disparo) : "Sem data de disparo"}${d.remetente ? " · remetente " + esc(d.remetente) : ""}</span></div>
-        <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">${sit.chip}${state.podeEditar ? `<button type="button" class="btn secundario" data-orc-ir="${esc(d.id)}"><i class="ti ti-file-invoice" aria-hidden="true"></i>Registrar orçamento</button><button type="button" class="btn secundario" data-ir="cm:${esc(d.id)}"><i class="ti ti-pencil" aria-hidden="true"></i>Editar</button>` : ""}</div></div>
+        <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">${sit.chip}${cmEnviado(d) && f.envios.filter(cmEnviado).length > 1 ? (d.retorno_em ? `<span class="chip ok sem-ponto"><i class="ti ti-circle-check" aria-hidden="true"></i>Retorno ${fmtData(d.retorno_em).slice(0, 5)}</span>` : `<span class="chip pendente sem-ponto"><i class="ti ti-circle-dashed" aria-hidden="true"></i>Sem retorno</span>`) : ""}${state.podeEditar ? `<button type="button" class="btn secundario" data-orc-ir="${esc(d.id)}"><i class="ti ti-file-invoice" aria-hidden="true"></i>Registrar orçamento</button><button type="button" class="btn secundario" data-ir="cm:${esc(d.id)}"><i class="ti ti-pencil" aria-hidden="true"></i>Editar</button>` : ""}</div></div>
       <div class="mini mini-6"><div><b>${num(d.tamanho_base) ?? "—"}</b><span>Tamanho da base</span></div><div><b>${num(d.base_limpa) ?? "—"}</b><span>Base limpa</span></div>
         <div><b>${tem ? br(pct(s.entregues, s.env)) + "%" : "—"}</b><span>Entregues</span></div><div><b>${tem ? br(pct(s.abertos, s.entregues)) + "%" : "—"}</b><span>Lido</span></div>
         <div><b>${tem ? br(pct(s.cliques, s.entregues)) + "%" : "—"}</b><span>Cliques</span></div><div><b>${num(d.respostas) ?? "—"} / ${num(d.orcamentos) ?? "—"}</b><span>Respostas / orçamentos</span></div></div>
@@ -1847,6 +1894,7 @@ function telaCmFornecedor(k) {
       <div><dt>Fornecedor</dt><dd>${esc(f.empresa)}</dd></div>
       <div><dt>ID do cliente</dt><dd>${esc(f.chave || "—")}</dd></div>
       <div><dt>Solicitante</dt><dd>${esc(f.solicitante || "—")}</dd></div>
+      <div><dt>Retorno ao solicitante</dt><dd>${cmRetornoHtml(f, true)}</dd></div>
       <div><dt>Solicitado em</dt><dd>${ref.data_solicitacao ? fmtData(ref.data_solicitacao) : "—"}</dd></div>
       ${ref.base_link && /^https?:\/\//.test(ref.base_link) ? `<div><dt>Base de disparo</dt><dd><a href="${esc(ref.base_link)}" target="_blank" rel="noopener">Abrir a base</a></dd></div>` : ""}
       <div class="largo"><dt>Produto</dt><dd>${esc(f.produto || "—")}</dd></div>
@@ -3400,6 +3448,8 @@ document.addEventListener("click", (ev) => {
   if (otr) { const l = otr.closest(".orc-linha"); const f = $("cmForm") || $("fidOrcForm"); if (l.dataset.orc && f) f.dataset.orcTirar = [f.dataset.orcTirar, l.dataset.orc].filter(Boolean).join(","); if ($("fidOrcForm")) $("fidOrcForm").dataset.sujo = "1"; l.remove(); return; }
   if (ev.target.closest("[data-tema]")) return trocarTema();
   if (ev.target.closest("[data-atualizar]")) return irParaVersao(versaoNova || VERSAO);
+  const rt = ev.target.closest("[data-retorno], [data-retorno-desfazer]"); if (rt) return cmMarcarRetorno(rt.dataset.retorno || rt.dataset.retornoDesfazer, rt.dataset.retorno != null);
+  if (ev.target.closest("[data-retorno-filtro]")) { state.cmRetorno = state.cmRetorno ? "" : "pendente"; return renderCmLista(); }
   const vs = ev.target.closest("[data-vista]");
   if (vs) { state.vista = vs.dataset.vista === "lista" ? "lista" : "caixas"; try { localStorage.setItem(CHAVE_VISTA, state.vista); } catch (e) {} return render(); }
   const gm = ev.target.closest("[data-geral-mes]"); if (gm) { state.geralMes = state.geralMes === gm.dataset.geralMes ? "" : gm.dataset.geralMes; return render(); }
