@@ -39,7 +39,7 @@ const state = {
   pastas: [], estrategia: null, disparos: [], leads: [], bases: {}, inst: [], cm: [], cz: [], czFid: [], czLeads: [], carregado: {}, czSel: new Set(), fidSel: new Set(),
   downloads: null, leadsOk: false, czOk: false, orcs: [], orcOk: false, orcErro: false, podeEditar: true, rota: { tipo: "inicio" }, vista: "caixas",
   busca: "", canal: "", status: "", envio: "", leadsAberto: false, instMes: "", geralMes: "", cmMes: "", czMes: "", gMes: "", gFrente: "", gCanal: "", editMeta: false, fidMes: "", cmBusca: "", cmRetorno: "", fornBusca: "", fornMes: "", fornDois: false, czBuscaLista: "", instBusca: "",
-  orcMes: "", orcCanal: "", orcBusca: "",
+  orcMes: "", orcCanal: "", orcFrente: "", orcBusca: "",
 };
 let db = null; let iniciado = false;
 const $ = (id) => document.getElementById(id);
@@ -2143,8 +2143,10 @@ function orcTodos() {
     const det = { id_orcamento: o.id_orcamento, produto: o.produto, comprador: o.comprador, empresa: o.empresa, email: o.email, telefone: o.telefone, regiao: o.regiao, perfil: o.perfil };
     if (f) return { id: o._id, canal: o.canal === "whatsapp" ? "whatsapp" : "email", reat: true, doEnvio: true, data: diaDe(o.data), fornecedor: fidOrcNome(f), ir: "disparo:" + f.id,
       origem: `disparo da Reativação${f.data ? " · " + fmtData(f.data) : ""}`, ...det };
-    return { id: o._id, canal: o.canal === "whatsapp" ? "whatsapp" : "email", doEnvio: true, data: diaDe(o.data), fornecedor: String(d?.empresa || o.fornecedor || "").trim(), ir: d ? "cmf:" + chaveCm(d) : "",
-      origem: d ? `${baseNome(d)}${d.data_disparo ? " · disparo em " + fmtData(d.data_disparo) : ""}` : "", ...det }; });
+    /* No Cold mail o canal é o do disparo (e-mail), como no Cold mail, na página Fornecedor e na DASH; se o comprador respondeu pelo WhatsApp, a linha avisa. */
+    const respWa = d && o.canal === "whatsapp";
+    return { id: o._id, canal: d || o.canal !== "whatsapp" ? "email" : "whatsapp", doEnvio: true, data: diaDe(o.data), fornecedor: String(d?.empresa || o.fornecedor || "").trim(), ir: d ? "cmf:" + chaveCm(d) : "",
+      origem: d ? `${baseNome(d)}${d.data_disparo ? " · disparo em " + fmtData(d.data_disparo) : ""}${respWa ? " · respondeu pelo WhatsApp" : ""}` : "", ...det }; });
   /* Mesmo orçamento no bloco do disparo e na Lista do WhatsApp: fica só a linha do bloco, que tem os detalhes. */
   const noBloco = new Set((state.orcs || []).filter((o) => state.disparos.some((f) => f.id === o.envio)).flatMap((o) => idsDe(o.id_orcamento).map((i) => o.envio + "|" + i)));
   const wa = state.czOk ? state.czLeads.filter((l) => l.orcamento).flatMap((l) => { const z = czListaPorId(l.disparo); const reat = !!z?.fid_disparo;
@@ -2158,7 +2160,8 @@ const orcBate = (o) => bateBusca(state.orcBusca, [o.fornecedor, o.id_orcamento, 
 /* base = período e canal (é o que os cartões contam); lista = base com a busca (é o que a tabela mostra). */
 function orcFiltrados() {
   const todos = orcTodos();
-  const base = todos.filter((o) => (!state.orcMes || o.data.startsWith(state.orcMes)) && (!state.orcCanal || o.canal === state.orcCanal));
+  const base = todos.filter((o) => (!state.orcMes || o.data.startsWith(state.orcMes)) && (!state.orcCanal || o.canal === state.orcCanal)
+    && (!state.orcFrente || (state.orcFrente === "reativacao") === !!o.reat));
   return { todos, base, lista: base.filter(orcBate) };
 }
 const orcContagem = ({ base, lista }) => (state.orcBusca.trim() ? `${lista.length} de ${base.length} orçamento(s)` : `${base.length} orçamento(s) · mais recentes primeiro`);
@@ -2194,17 +2197,20 @@ function telaOrcamentos() {
   const rotulo = (id, ic, nome, opcoes) => `<label for="${id}" class="note" style="display:flex;gap:8px;align-items:center"><i class="ti ${ic}" aria-hidden="true" style="font-size:17px"></i>${nome} <select id="${id}">${opcoes}</select></label>`;
   const opc = (lista, atual) => lista.map(([k, rot]) => `<option value="${k}"${atual === k ? " selected" : ""}>${rot}</option>`).join("");
   /* Orçamentos do e-mail que estão só no número do envio, sem o detalhe registrado (sem filtro de mês, porque não têm data). */
-  const semDet = state.orcErro || state.orcMes || state.orcCanal === "whatsapp" ? [] : state.cm.map((d) => ({ d, n: Math.max(0, (num(d.orcamentos) || 0) - (state.orcs || []).filter((o) => o.envio === d.id).length) })).filter((x) => x.n);
+  const semDet = state.orcErro || state.orcMes || state.orcCanal === "whatsapp" || state.orcFrente === "reativacao" ? [] : state.cm.map((d) => ({ d, n: Math.max(0, (num(d.orcamentos) || 0) - (state.orcs || []).filter((o) => o.envio === d.id).length) })).filter((x) => x.n);
   const nSemDet = semDet.reduce((a, x) => a + x.n, 0);
   return `<div class="pilha">
     <div class="acoes periodo g-filtros">
       ${rotulo("orcMes", "ti-calendar-month", "Período", opc([["", "Todos os meses"], ...ms.map((m) => [m, nomeMes(m)])], state.orcMes))}
+      ${rotulo("orcFrente", "ti-layout-grid", "Frente", opc([["", "Todas as frentes"], ["fornecedor", "Fornecedor"], ["reativacao", "Reativação"]], state.orcFrente))}
       ${rotulo("orcCanal", "ti-arrows-split", "Canal", opc([["", "Todos os canais"], ["email", "E-mail"], ["whatsapp", "WhatsApp"]], state.orcCanal))}
-      ${ajuda("O mês é o da data do orçamento. No WhatsApp, é o dia em que o orçamento foi marcado na lista (nos mais antigos, o dia da resposta). A Reativação entra pelos orçamentos registrados no disparo (e-mail) e pela lista do WhatsApp do disparo; o Institucional guarda só o número de orçamentos, por isso não aparece aqui.")}
+      ${ajuda("O canal é o do disparo que gerou o orçamento: no Cold mail, e-mail, mesmo quando o comprador respondeu pelo WhatsApp. Com a frente Fornecedor, os números batem com a página Fornecedor. O mês é o da data do orçamento. No WhatsApp, é o dia em que o orçamento foi marcado na lista (nos mais antigos, o dia da resposta). A Reativação entra pelos orçamentos registrados no disparo (e-mail) e pela lista do WhatsApp do disparo; o Institucional guarda só o número de orçamentos, por isso não aparece aqui.")}
     </div>
     ${state.orcErro ? `<p class="analise-nota"><i class="ti ti-lock" aria-hidden="true"></i><span>Os orçamentos do e-mail não carregaram. Recarregue a página; se continuar, falta liberar a regra do Firestore.</span></p>` : ""}
     ${kpiGrid([
-      ["Orçamentos", base.length, [nForn ? `para ${nForn} fornecedor${nForn === 1 ? "" : "es"}` : "", nReat ? `${nReat} da Reativação` : ""].filter(Boolean).join(" · ") || "—", true, "ti-file-invoice"],
+      ["Orçamentos", base.length, (state.orcFrente === "fornecedor" ? [nForn ? `de ${nForn} fornecedor${nForn === 1 ? "" : "es"}` : ""]
+        : state.orcFrente === "reativacao" ? ["dos disparos da Reativação"]
+        : [base.length - nReat ? `${base.length - nReat} do Fornecedor` : "", nReat ? `${nReat} da Reativação` : ""]).filter(Boolean).join(" · ") || "—", true, "ti-file-invoice"],
       ["Pelo e-mail", nEm, daBase(nEm), false, "ti-mail"],
       ["Pelo WhatsApp", base.length - nEm, daBase(base.length - nEm), false, "ti-brand-whatsapp"],
     ])}
@@ -3649,7 +3655,7 @@ document.addEventListener("drop", (ev) => {
 });
 document.addEventListener("change", (ev) => {
   const el = ev.target;
-  if (["orcMes", "orcCanal"].includes(el.id)) { state[el.id] = el.value; return render(); }
+  if (["orcMes", "orcCanal", "orcFrente"].includes(el.id)) { state[el.id] = el.value; return render(); }
   if (el.id === "gMes") { state.gMes = el.value; return render(); }
   if (el.id === "gFrente") { state.gFrente = el.value; state.gCanal = ""; return render(); }
   if (el.id === "gCanal") { state.gCanal = el.value; return render(); }
