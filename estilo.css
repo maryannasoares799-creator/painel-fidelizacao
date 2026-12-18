@@ -878,3 +878,7 @@ button.chip:hover, button.chip:focus-visible { box-shadow: inset 0 0 0 1px curre
 .filtro-retorno i { font-size: 14px; }
 .retorno-ok { display: inline-flex; align-items: center; gap: 6px; }
 .retorno-ok i { color: var(--ok); font-size: 15px; }
+
+/* Fornecedor: número com a divisão por canal embaixo */
+.tabela-forn td.div small { display: block; font-size: 11.5px; color: var(--muted); margin-top: 2px; white-space: nowrap; font-weight: 400; }
+.tabela-forn td.div b { font-weight: 600; }

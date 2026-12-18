@@ -38,7 +38,7 @@ const cmArvUltima = (fo) => { const u = (fo?.envios || []).filter(arvCompleta).p
 const state = {
   pastas: [], estrategia: null, disparos: [], leads: [], bases: {}, inst: [], cm: [], cz: [], czFid: [], czLeads: [], carregado: {}, czSel: new Set(), fidSel: new Set(),
   downloads: null, leadsOk: false, czOk: false, orcs: [], orcOk: false, orcErro: false, podeEditar: true, rota: { tipo: "inicio" }, vista: "caixas",
-  busca: "", canal: "", status: "", envio: "", leadsAberto: false, instMes: "", geralMes: "", cmMes: "", czMes: "", gMes: "", gFrente: "", gCanal: "", editMeta: false, fidMes: "", cmBusca: "", cmRetorno: "", czBuscaLista: "", instBusca: "",
+  busca: "", canal: "", status: "", envio: "", leadsAberto: false, instMes: "", geralMes: "", cmMes: "", czMes: "", gMes: "", gFrente: "", gCanal: "", editMeta: false, fidMes: "", cmBusca: "", cmRetorno: "", fornBusca: "", fornMes: "", czBuscaLista: "", instBusca: "",
   orcMes: "", orcCanal: "", orcBusca: "",
 };
 let db = null; let iniciado = false;
@@ -155,6 +155,7 @@ function hashDe(r) {
   if (r.tipo === "institucional" || r.tipo === "coldzap" || r.tipo === "estrategia" || r.tipo === "ganchos" || r.tipo === "orcamentos") return r.tipo;
   if (r.tipo === "inst-novo") return "institucional-novo";
   if (r.tipo === "coldmail") return "coldmail";
+  if (r.tipo === "fornecedor") return "fornecedor";
   if (r.tipo === "cm-novo") return "coldmail-novo";
   if (r.tipo === "cmf") return "cmf-" + encodeURIComponent(r.id);
   if (r.tipo === "cz-nova") return "coldzap-nova" + (r.id ? "-" + encodeURIComponent(r.id) : "");
@@ -167,7 +168,7 @@ function hashDe(r) {
 }
 /* Prepara o estado para mostrar uma rota (limpa buscas, filtros e seleções da tela anterior). */
 function prepararRota(rota) {
-  state.rota = rota; state.busca = ""; state.canal = ""; state.status = ""; state.envio = ""; state.leadsAberto = false; state.czSel = new Set(); state.fidSel = new Set(); state.verAnalise = false; state.czUp = null; if (FRENTE(rota) !== "coldmail") state.cmBusca = ""; if (FRENTE(rota) !== "coldzap") state.czBuscaLista = ""; if (FRENTE(rota) !== "institucional") state.instBusca = "";
+  state.rota = rota; state.busca = ""; state.canal = ""; state.status = ""; state.envio = ""; state.leadsAberto = false; state.czSel = new Set(); state.fidSel = new Set(); state.verAnalise = false; state.czUp = null; if (FRENTE(rota) !== "coldmail") state.cmBusca = ""; if (rota.tipo !== "fornecedor" && rota.tipo !== "cmf") state.fornBusca = ""; if (FRENTE(rota) !== "coldzap") state.czBuscaLista = ""; if (FRENTE(rota) !== "institucional") state.instBusca = "";
 }
 /* Abre uma tela. Cada tela vira um passo no histórico do navegador, então o Voltar (do navegador ou do celular) volta tela
    por tela, e não sai do painel. substituir = true troca o passo atual (usado depois de salvar ou excluir, para o Voltar
@@ -191,6 +192,7 @@ function rotaDoHash() {
   if (h === "institucional") return { tipo: "institucional" };
   if (h === "institucional-novo") return { tipo: "inst-novo" };
   if (h === "coldmail") return { tipo: "coldmail" };
+  if (h === "fornecedor") return { tipo: "fornecedor" };
   if (h === "coldmail-novo") return { tipo: "cm-novo" };
   if (h === "ganchos") return { tipo: "ganchos" };
   if (h === "orcamentos") return { tipo: "orcamentos" };
@@ -210,12 +212,16 @@ function rotaDoHash() {
   return { tipo: "geral" };
 }
 
+/* No menu, a campanha do fornecedor (a página que soma os dois canais) acende o item Fornecedor; as listas e os formulários de
+   cada canal acendem o Cold mail ou o ColdZap. */
+const menuAtual = (r) => (r.tipo === "fornecedor" || r.tipo === "cmf" ? "fornecedor" : FRENTE(r));
 function abas() {
-  const f = FRENTE(state.rota);
+  const f = menuAtual(state.rota);
   const r = state.rota;
   const sub = (k) => `<button type="button" class="menu-item menu-sub" data-ir="visao:${k}"${(r.tipo === "visao" || r.tipo === "fid-novo") && r.id === k ? ' aria-current="page"' : ""}><i class="ti ${VISOES[k].ico}" aria-hidden="true"></i>${VISOES[k].nome}</button>`;
   const item = ([k, destino, ico, nome, qtd]) => `<button type="button" class="menu-item" data-ir="${destino}"${f === k && r.tipo !== "visao" && r.tipo !== "fid-novo" ? ' aria-current="page"' : ""}><i class="ti ${ico}" aria-hidden="true"></i>${nome}${iniciado && qtd != null ? `<span class="qtd" aria-label="${qtd} registro(s)">${qtd}</span>` : ""}</button>`;
-  /* cada opção num bloco, com uma linha fina entre os blocos; a Reativação leva as duas visões no mesmo bloco */
+  const subCanal = (k, ico, nome) => `<button type="button" class="menu-item menu-sub" data-ir="${k}"${f === k ? ' aria-current="page"' : ""}><i class="ti ${ico}" aria-hidden="true"></i>${nome}</button>`;
+  /* cada opção num bloco, com uma linha fina entre os blocos; a Reativação leva as duas visões no mesmo bloco, e o Fornecedor, os dois canais */
   const grupo = (html) => `<div class="menu-grupo">${html}</div>`;
   $("abas").innerHTML = `<div class="menu-rotulo">Painel</div>` + [
     ["geral", "geral", "ti-layout-dashboard", "Visão geral"],
@@ -227,8 +233,7 @@ function abas() {
     + grupo(item(["fidelizacao", "inicio", "ti-refresh", "Reativação", state.disparos.length]) + sub("produto") + sub("necessidade")) + [
     ["institucional", "institucional", "ti-building", "Institucional", state.inst.length],
   ].map((x) => grupo(item(x))).join("")
-    + grupo(item(["coldmail", "coldmail", "ti-mail-forward", "Cold mail", cmFornecedores().length]))
-    + grupo(item(["coldzap", "coldzap", "ti-brand-whatsapp", "ColdZap", state.cz.length]));
+    + grupo(item(["fornecedor", "fornecedor", "ti-building-store", "Fornecedor", fornCampanhas().length]) + subCanal("coldmail", "ti-mail-forward", "Cold mail") + subCanal("coldzap", "ti-brand-whatsapp", "ColdZap"));
 }
 /* Os disparos da Reativação ficam dentro da visão (Por produto ou Por segmento): o caminho passa por ela. */
 const crumbVisao = (d) => { const k = d && visaoDe(d); return k && VISOES[k] ? [`<button type="button" data-ir="visao:${k}">${VISOES[k].nome}</button>`] : []; };
@@ -247,13 +252,16 @@ function crumbs() {
   if (r.tipo === "fid-novo") parts = [`<button type="button" data-ir="inicio">Reativação</button>`, `<button type="button" data-ir="visao:${esc(r.id)}">${VISOES[r.id]?.nome || ""}</button>`, `<span aria-current="page">Novo disparo</span>`];
   if (r.tipo === "fid-editar") { const d = state.disparos.find((x) => x.id === r.id);
     parts = [`<button type="button" data-ir="inicio">Reativação</button>`, ...crumbVisao(d), ...(d ? [`<button type="button" data-ir="disparo:${esc(d.id)}">${esc(d.nome)}</button>`] : []), `<span aria-current="page">Editar disparo</span>`]; }
-  if (r.tipo === "cmf") parts = [`<button type="button" data-ir="coldmail">Cold mail</button>`, `<span aria-current="page">${esc(cmFornecedores().find((x) => x.k === r.id)?.empresa || "Fornecedor")}</span>`];
+  const fornB = `<button type="button" data-ir="fornecedor">Fornecedor</button>`;
+  if (r.tipo === "coldmail") parts = [fornB, `<span aria-current="page">Cold mail</span>`];
+  if (r.tipo === "coldzap") parts = [fornB, `<span aria-current="page">ColdZap</span>`];
+  if (r.tipo === "cmf") parts = [fornB, `<span aria-current="page">${esc(cmFornecedores().find((x) => x.k === r.id)?.empresa || "Fornecedor")}</span>`];
   if (r.tipo === "cm" || r.tipo === "cm-novo") { const d = r.tipo === "cm" ? state.cm.find((x) => x.id === r.id) : null; const k = d ? normChave(d.chave) || "sem-id:" + String(d.empresa || "").trim().toLowerCase() : r.id; const fo = k ? cmFornecedores().find((x) => x.k === k) : null;
-    parts = [`<button type="button" data-ir="coldmail">Cold mail</button>`, ...(fo ? [`<button type="button" data-ir="cmf:${esc(fo.k)}">${esc(fo.empresa)}</button>`] : []), `<span aria-current="page">${r.tipo === "cm" ? "Editar envio" : "Novo envio"}</span>`]; }
+    parts = [fornB, `<button type="button" data-ir="coldmail">Cold mail</button>`, ...(fo ? [`<button type="button" data-ir="cmf:${esc(fo.k)}">${esc(fo.empresa)}</button>`] : []), `<span aria-current="page">${r.tipo === "cm" ? "Editar envio" : "Novo envio"}</span>`]; }
   if (r.tipo === "inst" || r.tipo === "inst-novo") parts = [`<button type="button" data-ir="institucional">Institucional</button>`, `<span aria-current="page">${r.tipo === "inst-novo" ? "Novo disparo" : "Ficha do disparo"}</span>`];
-  if (r.tipo === "cz-nova") parts = [`<button type="button" data-ir="coldzap">ColdZap</button>`, `<span aria-current="page">Nova lista</span>`];
-  if (r.tipo === "cz-editar") parts = [`<button type="button" data-ir="coldzap">ColdZap</button>`, `<button type="button" data-ir="czd:${esc(r.id)}">${esc(state.cz.find((x) => x.id === r.id)?.empresa || "Lista")}</button>`, `<span aria-current="page">Editar lista</span>`];
-  if (r.tipo === "czd") parts = [`<button type="button" data-ir="coldzap">ColdZap</button>`, `<span aria-current="page">${esc(state.cz.find((x) => x.id === r.id)?.empresa || "Lista")}</span>`];
+  if (r.tipo === "cz-nova") parts = [fornB, `<button type="button" data-ir="coldzap">ColdZap</button>`, `<span aria-current="page">Nova lista</span>`];
+  if (r.tipo === "cz-editar") parts = [fornB, `<button type="button" data-ir="coldzap">ColdZap</button>`, `<button type="button" data-ir="czd:${esc(r.id)}">${esc(state.cz.find((x) => x.id === r.id)?.empresa || "Lista")}</button>`, `<span aria-current="page">Editar lista</span>`];
+  if (r.tipo === "czd") parts = [fornB, `<button type="button" data-ir="coldzap">ColdZap</button>`, `<span aria-current="page">${esc(state.cz.find((x) => x.id === r.id)?.empresa || "Lista")}</span>`];
   c.innerHTML = parts.join(sep);
 }
 
@@ -1130,7 +1138,9 @@ function telaCzDisparo(id) {
       <div><dt>Situação</dt><dd>${czSituacao(d, m).chip}</dd></div>
       <div><dt>Quem envia</dt><dd>${esc(d.remetente || "")}</dd></div>
       ${(() => { const k = normChave(d.chave); const ems = k ? state.cm.filter((x) => normChave(x.chave) === k) : []; const limpa = ems.reduce((a, x) => a + (num(x.base_limpa) || 0), 0);
-        return ems.length ? `<div class="largo"><dt>Base dividida</dt><dd>${m.total} no WhatsApp (esta lista) · ${limpa} no e-mail (Cold mail) · ${m.total + limpa} no total</dd></div>` : d.base ? `<div><dt>Base</dt><dd>${esc(d.base)}</dd></div>` : ""; })()}
+        const eo = ems.reduce((a, x) => a + (num(x.orcamentos) || 0), 0);
+        return ems.length ? `<div class="largo"><dt>Base dividida</dt><dd>${m.total} no WhatsApp (esta lista) · ${limpa} no e-mail (Cold mail) · ${m.total + limpa} no total</dd></div>
+          <div class="largo"><dt>Orçamentos do disparo</dt><dd><b>${eo + m.orcamentos}</b> nos dois canais · ${m.orcamentos} pelo WhatsApp · ${eo} pelo e-mail · <button type="button" class="linkbtn" data-ir="cmf:${esc(k)}">Ver o fornecedor</button></dd></div>` : d.base ? `<div><dt>Base</dt><dd>${esc(d.base)}</dd></div>` : ""; })()}
       ${d.solicitante ? `<div><dt>Solicitante</dt><dd>${esc(d.solicitante)}</dd></div>` : ""}
       ${arvTrilha(d) ? `<div class="largo"><dt>Classificação da mensagem</dt><dd>${esc(arvTrilha(d))}</dd></div>` : ""}
     </dl>
@@ -1770,7 +1780,7 @@ async function cmMarcarRetorno(k, marcar) {
     if (!window.confirm(`Desmarcar o retorno de ${f.empresa || "este fornecedor"}?\n\nA solicitação volta para "A responder".`)) return;
     alvo = f.envios.filter((d) => d.retorno_em === r.data); valor = null;
   }
-  const antes = alvo.map((d) => [d, d.retorno_em]); const redesenhar = () => ($("cmLista") ? renderCmLista() : render());
+  const antes = alvo.map((d) => [d, d.retorno_em]); const redesenhar = () => ($("fornLista") ? renderFornLista() : render());
   alvo.forEach((d) => { d.retorno_em = valor; }); redesenhar();
   try { const lote = db.batch(); alvo.forEach((d) => lote.update(db.collection("institucional").doc(d.id), { retorno_em: valor })); await lote.commit(); }
   catch (e) {
@@ -1783,7 +1793,7 @@ async function cmMarcarRetorno(k, marcar) {
 const cmCardForn = (f) => { const sit = cmSitForn(f);
     return `<button type="button" class="card cm" data-ir="cmf:${esc(f.k)}">
       <div class="top"><div><div class="nome">${esc(f.empresa || "Sem nome")}</div><div class="sub">${esc(f.chave || "sem ID")}${f.produto ? " · " + esc(f.produto) : ""}</div></div><span class="ico-frente" aria-hidden="true"><i class="ti ti-mail-forward"></i></span></div>
-      <div style="display:flex;flex-wrap:wrap;gap:6px">${sit.chip}${cmRetornoHtml(f, false)}${f.envios.length > 1 ? `<span class="chip neutro sem-ponto">${f.envios.length} envios (${f.envios.map((d) => d.base_ab === "A" || d.base_ab === "B" ? d.base_ab : "inteira").join(" e ")})</span>` : `<span class="chip neutro sem-ponto">${baseNome(f.envios[0])}</span>`}</div>
+      <div style="display:flex;flex-wrap:wrap;gap:6px">${sit.chip}${f.envios.length > 1 ? `<span class="chip neutro sem-ponto">${f.envios.length} envios (${f.envios.map((d) => d.base_ab === "A" || d.base_ab === "B" ? d.base_ab : "inteira").join(" e ")})</span>` : `<span class="chip neutro sem-ponto">${baseNome(f.envios[0])}</span>`}</div>
       <div class="stats"><div class="stat"><b>${f.s.limpa || f.envios.reduce((a, d) => a + (num(d.base_limpa) || 0), 0)}</b><span>base limpa</span></div><div class="stat"><b>${f.s.entregues ? br(pct(f.s.abertos, f.s.entregues)) + "%" : "—"}</b><span>lido</span></div><div class="stat"><b>${f.envios.some((d) => num(d.respostas) != null) ? f.resp : "—"}/${f.envios.some((d) => num(d.orcamentos) != null) ? f.orc : "—"}</b><span>respostas/orç.</span></div></div>
       <span class="go">Abrir fornecedor <i class="ti ti-arrow-right" aria-hidden="true"></i></span></button>`; };
 /* Modo lista: uma tabela com tudo, uma linha por fornecedor. Quem teve envios A e B aparece somado; cada envio fica na ficha.
@@ -1802,10 +1812,9 @@ function cmTabelaForn(forn) {
       <td><div class="who"><button type="button" class="linkbtn forn" data-ir="cmf:${esc(f.k)}">${esc(f.empresa || "Sem nome")}</button><small title="${esc(f.produto || "")}">${esc(f.chave || "sem ID")}${f.produto ? " · " + esc(f.produto) : ""}</small></div></td>
       <td class="base">${cmBases(f)}</td>
       <td>${chipCmCurto(sit.k)}</td>
-      <td class="retorno">${cmRetornoHtml(f, true)}</td>
       <td class="num">${limpa || "—"}</td><td class="num">${tr(f.s.entregues)}</td><td class="num">${tr(br(pct(f.s.abertos, f.s.entregues)) + "%")}</td><td class="num">${tr(f.s.cliques)}</td>
       <td class="num">${f.envios.some((d) => num(d.respostas) != null) ? f.resp : "—"}</td><td class="num">${f.envios.some((d) => num(d.orcamentos) != null) ? f.orc : "—"}</td></tr>`; };
-  return `<div class="tbl-wrap"><table class="tabela-forn"><thead><tr><th>Disparo em</th><th>Fornecedor</th><th>Base</th><th>Situação</th><th>Retorno</th><th class="num">Base limpa</th><th class="num">Entregues</th><th class="num">% lido</th><th class="num">Cliques</th><th class="num">Respostas</th><th class="num">Orçamentos</th></tr></thead>
+  return `<div class="tbl-wrap"><table class="tabela-forn"><thead><tr><th>Disparo em</th><th>Fornecedor</th><th>Base</th><th>Situação</th><th class="num">Base limpa</th><th class="num">Entregues</th><th class="num">% lido</th><th class="num">Cliques</th><th class="num">Respostas</th><th class="num">Orçamentos</th></tr></thead>
     <tbody>${forn.map(linha).join("")}</tbody></table></div>`;
 }
 /* Busca do Cold mail: fornecedor, ID do cliente, produto, solicitante, assunto ou data, sem diferença de acento ou maiúscula.
@@ -1818,10 +1827,10 @@ const cmBate = (d) => bateBusca(state.cmBusca, [d.empresa, String(d.chave || "")
    só com o envio do mês). "Todos os meses" mostra todos. */
 function cmFiltrados() {
   const mes = state.cmMes; const todos = cmFornecedores(mes ? state.cm.filter((d) => String(d.data_disparo || "").startsWith(mes)) : state.cm);
-  return { todos, forn: todos.filter((f) => f.envios.some(cmBate) && (!state.cmRetorno || cmRetorno(f).k === "pendente")) };
+  return { todos, forn: todos.filter((f) => f.envios.some(cmBate)) };
 }
 const cmContagem = ({ todos, forn }) => { const noMes = state.cmMes ? ` em ${nomeMes(state.cmMes).toLowerCase()}` : "";
-  return state.cmBusca.trim() || state.cmRetorno ? `${forn.length} de ${todos.length} fornecedor(es)${noMes}` : `${todos.length} fornecedor(es)${noMes} · mais recentes primeiro`; };
+  return state.cmBusca.trim() ? `${forn.length} de ${todos.length} fornecedor(es)${noMes}` : `${todos.length} fornecedor(es)${noMes} · mais recentes primeiro`; };
 /* Filtro rápido das solicitações sem retorno. Conta sobre o período escolhido. */
 function cmRetornoFiltro({ todos }) {
   const n = todos.filter((f) => cmRetorno(f).k === "pendente").length; const on = state.cmRetorno === "pendente";
@@ -1829,18 +1838,105 @@ function cmRetornoFiltro({ todos }) {
   return `<button type="button" class="filtro-retorno${on ? " on" : ""}" data-retorno-filtro aria-pressed="${on}" title="${on ? "Mostrar todos os fornecedores" : "Mostrar só as solicitações sem retorno"}"><i class="ti ti-circle-dashed" aria-hidden="true"></i>${n} a responder${on ? `<i class="ti ti-x" aria-hidden="true"></i>` : ""}</button>`;
 }
 function cmListaHtml({ todos, forn }) {
-  if (state.cmRetorno && todos.length && !forn.length && !state.cmBusca.trim()) return vazio("ti-circle-check", "Nenhuma solicitação a responder.", "Todos os disparos já feitos tiveram retorno ao solicitante.");
   if (!todos.length && state.cmMes) return vazio("ti-calendar-off", `Nenhum envio em ${nomeMes(state.cmMes).toLowerCase()}.`, "Escolha outro mês ou “Todos os meses” no Período.");
   if (!forn.length) return vazio("ti-search-off", "Nenhum fornecedor encontrado.", `Nada com “${esc(state.cmBusca.trim())}”${state.cmMes ? ` em ${nomeMes(state.cmMes).toLowerCase()}` : ""}. Confira o nome, busque pelo ID do cliente ou escolha “Todos os meses”.`);
   return state.vista === "lista" ? cmTabelaForn(forn) : `<div class="grid-cards">${forn.map(cmCardForn).join("")}</div>`;
 }
-const cmBuscaBarra = (fl) => `<div class="busca-barra"><label class="busca-campo" for="cmBusca"><i class="ti ti-search" aria-hidden="true"></i><input type="search" id="cmBusca" value="${esc(state.cmBusca)}" placeholder="Buscar por fornecedor, ID do cliente ou produto" aria-label="Buscar fornecedor" autocomplete="off"></label><span id="cmRetornoFiltro">${cmRetornoFiltro(fl)}</span><span class="note" id="cmContagem" role="status">${cmContagem(fl)}</span></div>`;
+const cmBuscaBarra = (fl) => `<div class="busca-barra"><label class="busca-campo" for="cmBusca"><i class="ti ti-search" aria-hidden="true"></i><input type="search" id="cmBusca" value="${esc(state.cmBusca)}" placeholder="Buscar por fornecedor, ID do cliente ou produto" aria-label="Buscar fornecedor" autocomplete="off"></label><span class="note" id="cmContagem" role="status">${cmContagem(fl)}</span></div>`;
 /* Redesenha só a lista e a tabela, sem tirar o cursor do campo de busca. */
 function renderCmLista() {
   const l = $("cmLista"); if (!l) return render();
   const fl = cmFiltrados(); l.innerHTML = cmListaHtml(fl);
   const c = $("cmContagem"); if (c) c.textContent = cmContagem(fl);
-  const rf = $("cmRetornoFiltro"); if (rf) rf.innerHTML = cmRetornoFiltro(fl);
+}
+
+/* ---------- Fornecedor: a campanha de cada fornecedor nos dois canais ----------
+   O Cold mail (e-mail) e o ColdZap (WhatsApp) são a mesma solicitação de fornecedor dividida em dois canais, ligados pelo ID do
+   cliente. Aqui respostas e orçamentos somam; as taxas não, porque cada canal tem a sua base (entregues no e-mail, enviadas no
+   WhatsApp). Com um mês escolhido, entra o canal com data naquele mês. O retorno ao solicitante é da solicitação inteira. */
+function fornCampanhas(mes = "") {
+  const noMes = (dt) => !mes || String(dt || "").startsWith(mes);
+  const cms = cmFornecedores(); const ks = new Set(cms.map((f) => f.k));
+  const out = cms.map((f) => ({ k: f.k, f, envios: f.envios.filter((d) => noMes(d.data_disparo)), cz: f.cz && noMes(String(f.cz.data || "").slice(0, 10)) ? f.cz : null }))
+    .filter((c) => c.envios.length || c.cz);
+  state.cz.filter((z) => !ks.has(normChave(z.chave)) && noMes(String(z.data || "").slice(0, 10))).forEach((z) => out.push({ k: "cz:" + z.id, f: null, envios: [], cz: z }));
+  return out.map(fornNums).sort((a, b) => (b.ultima || "").localeCompare(a.ultima || ""));
+}
+function fornNums(c) {
+  const feitos = c.envios.filter(cmEnviado); const s = instSomar(feitos.filter(temMetrica)); const w = c.cz ? czMetricas(c.cz) : null;
+  const e = { limpa: c.envios.reduce((a, d) => a + (num(d.base_limpa) || 0), 0), entregues: s.entregues, resp: c.envios.reduce((a, d) => a + (num(d.respostas) || 0), 0), orc: c.envios.reduce((a, d) => a + (num(d.orcamentos) || 0), 0) };
+  const z = w ? { total: w.total, enviados: w.enviados, resp: w.respostas, orc: w.orcamentos } : null;
+  const datas = [...new Set(c.envios.map((d) => d.data_disparo).filter(Boolean))].sort(); const dz = c.cz ? String(c.cz.data || "").slice(0, 10) : "";
+  return { ...c, e, z, datas, dz, empresa: c.f ? c.f.empresa : String(c.cz?.empresa || "").trim(), chave: c.f ? c.f.chave : String(c.cz?.chave || "").replace(/\.0$/, "").trim(),
+    produto: c.f ? c.f.produto : c.cz?.produto || "", ultima: [...datas, dz].filter(Boolean).sort().pop() || "",
+    leads: e.limpa + (z ? z.total : 0), resp: e.resp + (z ? z.resp : 0), orc: e.orc + (z ? z.orc : 0), ir: c.f ? `cmf:${c.f.k}` : `czd:${c.cz.id}` };
+}
+/* Número com a divisão por canal embaixo (só quando há os dois canais). */
+const fornDiv = (tot, e, z) => `<b>${tot}</b>${z != null ? `<small>${e} e-mail · ${z} WhatsApp</small>` : ""}`;
+function fornKpis(cs) {
+  const sum = (fn) => cs.reduce((a, c) => a + fn(c), 0); const dois = cs.filter((c) => c.envios.length && c.z).length;
+  const eL = sum((c) => c.e.limpa), zL = sum((c) => (c.z ? c.z.total : 0)), eR = sum((c) => c.e.resp), zR = sum((c) => (c.z ? c.z.resp : 0)), eO = sum((c) => c.e.orc), zO = sum((c) => (c.z ? c.z.orc : 0));
+  return kpiGrid([
+    ...(cs.length > 1 ? [["Fornecedores", cs.length, `${dois} com e-mail e WhatsApp`, false, "ti-building-store"]] : []),
+    ["Leads nos dois canais", eL + zL, `${eL} pelo e-mail · ${zL} pelo WhatsApp`, false, "ti-users-group"],
+    ["Respostas", eR + zR, `${eR} pelo e-mail · ${zR} pelo WhatsApp`, false, "ti-message-circle"],
+    ["Orçamentos", eO + zO, `${eO} pelo e-mail · ${zO} pelo WhatsApp`, true, "ti-file-invoice"],
+    ...(cs.length > 1 ? [] : [["Conversão", `${br(pct(eO + zO, eR + zR))}%`, "orçamentos ÷ respostas, nos dois canais", false, "ti-percentage"]]),
+  ], "k4");
+}
+const fornCanais = (c) => `${c.envios.length ? `<span class="tag email">E-mail</span>` : ""}${c.z ? ` <span class="tag whatsapp">WhatsApp</span>` : ""}`;
+const fornQuando = (c) => { const em = c.datas.length > 1 ? c.datas.map((x) => fmtData(x).slice(0, 5)).join(" e ") : c.datas.length ? fmtData(c.datas[0]) : "";
+  return `${em || (c.dz ? fmtData(c.dz) : "Sem data")}${em && c.dz ? `<small>WhatsApp ${fmtData(c.dz).slice(0, 5)}</small>` : ""}`; };
+function fornTabela(cs) {
+  const linha = (c) => `<tr class="clicavel" data-ir="${esc(c.ir)}">
+      <td class="data">${fornQuando(c)}</td>
+      <td><div class="who"><button type="button" class="linkbtn forn" data-ir="${esc(c.ir)}">${esc(c.empresa || "Sem nome")}</button><small title="${esc(c.produto || "")}">${esc(c.chave || "sem ID")}${c.produto ? " · " + esc(c.produto) : ""}</small></div></td>
+      <td class="base">${fornCanais(c)}</td>
+      <td class="retorno">${c.f ? cmRetornoHtml(c.f, true) : `<span class="note">—</span>`}</td>
+      <td class="num div">${fornDiv(c.leads, c.e.limpa, c.envios.length && c.z ? c.z.total : null)}</td>
+      <td class="num div">${fornDiv(c.resp, c.e.resp, c.envios.length && c.z ? c.z.resp : null)}</td>
+      <td class="num div">${fornDiv(c.orc, c.e.orc, c.envios.length && c.z ? c.z.orc : null)}</td></tr>`;
+  return `<div class="tbl-wrap"><table class="tabela-forn tabela-camp"><thead><tr><th>Disparo em</th><th>Fornecedor</th><th>Canais</th><th>Retorno</th><th class="num">Leads</th><th class="num">Respostas</th><th class="num">Orçamentos</th></tr></thead>
+    <tbody>${cs.map(linha).join("")}</tbody></table></div>`;
+}
+const fornCard = (c) => `<button type="button" class="card cm" data-ir="${esc(c.ir)}">
+    <div class="top"><div><div class="nome">${esc(c.empresa || "Sem nome")}</div><div class="sub">${esc(c.chave || "sem ID")}${c.produto ? " · " + esc(c.produto) : ""}</div></div><span class="ico-frente" aria-hidden="true"><i class="ti ti-building-store"></i></span></div>
+    <div style="display:flex;flex-wrap:wrap;gap:6px">${fornCanais(c)}${c.f ? cmRetornoHtml(c.f, false) : ""}</div>
+    <div class="stats"><div class="stat"><b>${c.leads}</b><span>leads</span></div><div class="stat"><b>${c.resp}</b><span>respostas</span></div><div class="stat"><b>${c.orc}</b><span>orçamentos${c.envios.length && c.z ? ` (${c.e.orc} e-mail · ${c.z.orc} WhatsApp)` : ""}</span></div></div>
+    <span class="go">Abrir fornecedor <i class="ti ti-arrow-right" aria-hidden="true"></i></span></button>`;
+const fornBate = (c) => bateBusca(state.fornBusca, [c.empresa, c.chave, c.produto, c.f?.solicitante, ...c.datas.map(fmtData), c.dz ? fmtData(c.dz) : ""]);
+function fornFiltrados() {
+  const todos = fornCampanhas(state.fornMes);
+  /* o filtro do retorno usa cmRetornoFiltro, que conta pelos fornecedores do Cold mail */
+  return { todos, forn: todos.filter((c) => fornBate(c) && (!state.cmRetorno || (c.f && cmRetorno(c.f).k === "pendente"))) };
+}
+const fornContagem = ({ todos, forn }) => { const noMes = state.fornMes ? ` em ${nomeMes(state.fornMes).toLowerCase()}` : "";
+  return state.fornBusca.trim() || state.cmRetorno ? `${forn.length} de ${todos.length} fornecedor(es)${noMes}` : `${todos.length} fornecedor(es)${noMes} · mais recentes primeiro`; };
+function fornListaHtml({ todos, forn }) {
+  if (state.cmRetorno && todos.length && !forn.length && !state.fornBusca.trim()) return vazio("ti-circle-check", "Nenhuma solicitação a responder.", "Todos os disparos já feitos tiveram retorno ao solicitante.");
+  if (!todos.length && state.fornMes) return vazio("ti-calendar-off", `Nenhum disparo em ${nomeMes(state.fornMes).toLowerCase()}.`, "Escolha outro mês ou “Todos os meses” no Período.");
+  if (!forn.length) return vazio("ti-search-off", "Nenhum fornecedor encontrado.", `Nada com “${esc(state.fornBusca.trim())}”. Confira o nome ou busque pelo ID do cliente.`);
+  return state.vista === "lista" ? fornTabela(forn) : `<div class="grid-cards">${forn.map(fornCard).join("")}</div>`;
+}
+function renderFornLista() {
+  const l = $("fornLista"); if (!l) return render();
+  const fl = fornFiltrados(); l.innerHTML = fornListaHtml(fl);
+  const c = $("fornContagem"); if (c) c.textContent = fornContagem(fl);
+  const rf = $("cmRetornoFiltro"); if (rf) rf.innerHTML = cmRetornoFiltro({ todos: fl.todos.filter((x) => x.f).map((x) => x.f) });
+}
+function telaFornecedor() {
+  cab("Fornecedor", "Cartas com o produto de um fornecedor, a pedido do solicitante. Cada fornecedor reúne o disparo nos dois canais: o e-mail (Cold mail) e o WhatsApp (ColdZap). Aqui as respostas e os orçamentos somam; as taxas de cada canal ficam nas páginas deles.");
+  if (!state.carregado.inst || !state.carregado.cz) return carregando();
+  const mes = state.fornMes; const cs = fornCampanhas(mes);
+  const meses = mesesDe([...state.cm.map((d) => d.data_disparo), ...state.cz.map((z) => z.data)]);
+  const fl = fornFiltrados();
+  return `<div class="pilha">
+    <div class="acoes"><button type="button" class="btn secundario" data-ir="coldmail"><i class="ti ti-mail-forward" aria-hidden="true"></i>Cold mail</button><button type="button" class="btn secundario" data-ir="coldzap"><i class="ti ti-brand-whatsapp" aria-hidden="true"></i>ColdZap</button>${state.podeEditar ? `<button type="button" class="btn" data-ir="cm-novo"><i class="ti ti-plus" aria-hidden="true"></i>Novo cold mail</button>` : ""}</div>
+    ${periodoSel("fornMes", mes, meses, "Mostra só os disparos com data no mês escolhido. Um fornecedor com o e-mail num mês e o WhatsApp em outro aparece nos dois meses, cada vez com o canal daquele mês.")}
+    ${secao("h-fnt", "ti-chart-bar", "Resultado dos disparos", `${mes ? nomeMes(mes) + " · " : ""}E-mail e WhatsApp juntos`, fornKpis(cs))}
+    ${secao("h-fnl", "ti-building-store", "Fornecedores", "", cs.length || mes ? `<div class="busca-barra"><label class="busca-campo" for="fornBusca"><i class="ti ti-search" aria-hidden="true"></i><input type="search" id="fornBusca" value="${esc(state.fornBusca)}" placeholder="Buscar por fornecedor, ID do cliente ou produto" aria-label="Buscar fornecedor" autocomplete="off"></label><span id="cmRetornoFiltro">${cmRetornoFiltro({ todos: fl.todos.filter((x) => x.f).map((x) => x.f) })}</span><span class="note" id="fornContagem" role="status">${fornContagem(fl)}</span></div><div id="fornLista">${fornListaHtml(fl)}</div>`
+      : vazio("ti-building-store", "Nenhum disparo de fornecedor ainda.", state.podeEditar ? "Use “Novo cold mail” para lançar o primeiro." : ""), cs.length ? seletorVista() : "")}
+  </div>`;
 }
 
 function telaColdmail() {
@@ -1900,6 +1996,8 @@ function telaCmFornecedor(k) {
       <div class="largo"><dt>Produto</dt><dd>${esc(f.produto || "—")}</dd></div>
     </dl>
     ${state.podeEditar ? `<div class="acoes"><button type="button" class="btn secundario" data-claude="forn:${esc(f.k)}"><i class="ti ti-sparkles" aria-hidden="true"></i>Pedir à IA</button><span class="note">Carta nova, follow-up${paresAB(f.envios.filter(cmEnviado)).length ? ", comparação do teste A/B" : ""} ou revisão de spam, já com os dados deste fornecedor.</span></div>` : ""}
+    ${f.cz ? (() => { const c = fornNums({ f, envios: f.envios, cz: f.cz });
+      return secao("h-cmd", "ti-arrows-join", "Resultado do disparo", "E-mail e WhatsApp juntos · as taxas de cada canal ficam abaixo", fornKpis([c]), ""); })() : ""}
     ${secao("h-cmr", "ti-chart-bar", "Resultado do e-mail", "Envios com números do BillionMail", cmKpis(tot, null))}
     ${secao("h-cmv", "ti-mail-forward", "Envios", `${f.envios.length} envio(s)`, `<div class="envios">${f.envios.map(envio).join("")}</div>
       ${state.podeEditar ? `<button type="button" class="btn secundario" style="justify-self:start;margin-top:14px" data-ir="cm-novo:${esc(f.k)}"><i class="ti ti-plus" aria-hidden="true"></i>Novo envio deste fornecedor</button>` : ""}`)}
@@ -2655,7 +2753,7 @@ function render() {
     r.tipo === "pasta" ? telaPasta(r.id) : r.tipo === "disparo" ? telaDisparo(r.id)
     : r.tipo === "fid-novo" ? telaFidForm(null, r.id) : r.tipo === "fid-editar" ? telaFidForm(r.id)
     : r.tipo === "institucional" ? telaInstitucional() : r.tipo === "inst" ? telaInstForm(r.id) : r.tipo === "inst-novo" ? telaInstForm(null)
-    : r.tipo === "coldmail" ? telaColdmail() : r.tipo === "ganchos" ? telaGanchos() : r.tipo === "orcamentos" ? telaOrcamentos() :r.tipo === "cmf" ? telaCmFornecedor(r.id) : r.tipo === "cm" ? telaCmForm(r.id) : r.tipo === "cm-novo" ? telaCmForm(null, r.id)
+    : r.tipo === "coldmail" ? telaColdmail() : r.tipo === "fornecedor" ? telaFornecedor() : r.tipo === "ganchos" ? telaGanchos() : r.tipo === "orcamentos" ? telaOrcamentos() :r.tipo === "cmf" ? telaCmFornecedor(r.id) : r.tipo === "cm" ? telaCmForm(r.id) : r.tipo === "cm-novo" ? telaCmForm(null, r.id)
     : r.tipo === "coldzap" ? telaColdzap() : r.tipo === "czd" ? telaCzDisparo(r.id) : r.tipo === "cz-nova" ? telaCzForm(null, r.id) : r.tipo === "cz-editar" ? telaCzForm(r.id) : r.tipo === "fidzap" ? telaCzForm(czDoFid(r.id)?.id || null, null, r.id)
     : r.tipo === "estrategia" ? telaEstrategia() : r.tipo === "visao" ? telaVisao(r.id)
     : r.tipo === "inicio" ? telaInicio() : telaGeral();
@@ -3449,7 +3547,7 @@ document.addEventListener("click", (ev) => {
   if (ev.target.closest("[data-tema]")) return trocarTema();
   if (ev.target.closest("[data-atualizar]")) return irParaVersao(versaoNova || VERSAO);
   const rt = ev.target.closest("[data-retorno], [data-retorno-desfazer]"); if (rt) return cmMarcarRetorno(rt.dataset.retorno || rt.dataset.retornoDesfazer, rt.dataset.retorno != null);
-  if (ev.target.closest("[data-retorno-filtro]")) { state.cmRetorno = state.cmRetorno ? "" : "pendente"; return renderCmLista(); }
+  if (ev.target.closest("[data-retorno-filtro]")) { state.cmRetorno = state.cmRetorno ? "" : "pendente"; return renderFornLista(); }
   const vs = ev.target.closest("[data-vista]");
   if (vs) { state.vista = vs.dataset.vista === "lista" ? "lista" : "caixas"; try { localStorage.setItem(CHAVE_VISTA, state.vista); } catch (e) {} return render(); }
   const gm = ev.target.closest("[data-geral-mes]"); if (gm) { state.geralMes = state.geralMes === gm.dataset.geralMes ? "" : gm.dataset.geralMes; return render(); }
@@ -3521,6 +3619,7 @@ document.addEventListener("input", (ev) => {
   if (ev.target.id === "busca") { state.busca = ev.target.value; renderLeadsSomente(); }
   if (ev.target.id === "czbusca") { state.busca = ev.target.value; renderCzLeads(); }
   if (ev.target.id === "cmBusca") { state.cmBusca = ev.target.value; renderCmLista(); }
+  if (ev.target.id === "fornBusca") { state.fornBusca = ev.target.value; renderFornLista(); }
   if (ev.target.id === "czBuscaLista") { state.czBuscaLista = ev.target.value; renderCzLista(); }
   if (ev.target.id === "instBusca") { state.instBusca = ev.target.value; renderInstLista(); }
   if (ev.target.id === "orcBusca") { state.orcBusca = ev.target.value; renderOrcLista(); }
@@ -3560,6 +3659,7 @@ document.addEventListener("change", (ev) => {
   if (el.dataset.fidsel) { if (el.checked) state.fidSel.add(el.dataset.fidsel); else state.fidSel.delete(el.dataset.fidsel); return atualizarFidSel(); }
   if (el.id === "instMes") { state.instMes = el.value; return render(); }
   if (el.id === "cmMes") { state.cmMes = el.value; return render(); }
+  if (el.id === "fornMes") { state.fornMes = el.value; return render(); }
   if (el.id === "czMes") { state.czMes = el.value; return render(); }
   if (el.id === "fidMes") { state.fidMes = el.value; return render(); }
   if (el.id === "geralMes") { state.geralMes = el.value; return render(); }
