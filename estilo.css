@@ -882,3 +882,6 @@ button.chip:hover, button.chip:focus-visible { box-shadow: inset 0 0 0 1px curre
 /* Fornecedor: número com a divisão por canal embaixo */
 .tabela-forn td.div small { display: block; font-size: 11.5px; color: var(--muted); margin-top: 2px; white-space: nowrap; font-weight: 400; }
 .tabela-forn td.div b { font-weight: 600; }
+.filtro-retorno.filtro-dois { color: var(--primaria-ink); }
+.filtro-retorno.filtro-dois:hover, .filtro-retorno.filtro-dois:focus-visible { border-color: var(--primaria); }
+.filtro-retorno.filtro-dois.on { background: var(--primaria-soft); border-color: var(--primaria); }

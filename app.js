@@ -38,7 +38,7 @@ const cmArvUltima = (fo) => { const u = (fo?.envios || []).filter(arvCompleta).p
 const state = {
   pastas: [], estrategia: null, disparos: [], leads: [], bases: {}, inst: [], cm: [], cz: [], czFid: [], czLeads: [], carregado: {}, czSel: new Set(), fidSel: new Set(),
   downloads: null, leadsOk: false, czOk: false, orcs: [], orcOk: false, orcErro: false, podeEditar: true, rota: { tipo: "inicio" }, vista: "caixas",
-  busca: "", canal: "", status: "", envio: "", leadsAberto: false, instMes: "", geralMes: "", cmMes: "", czMes: "", gMes: "", gFrente: "", gCanal: "", editMeta: false, fidMes: "", cmBusca: "", cmRetorno: "", fornBusca: "", fornMes: "", czBuscaLista: "", instBusca: "",
+  busca: "", canal: "", status: "", envio: "", leadsAberto: false, instMes: "", geralMes: "", cmMes: "", czMes: "", gMes: "", gFrente: "", gCanal: "", editMeta: false, fidMes: "", cmBusca: "", cmRetorno: "", fornBusca: "", fornMes: "", fornDois: false, czBuscaLista: "", instBusca: "",
   orcMes: "", orcCanal: "", orcBusca: "",
 };
 let db = null; let iniciado = false;
@@ -168,7 +168,7 @@ function hashDe(r) {
 }
 /* Prepara o estado para mostrar uma rota (limpa buscas, filtros e seleções da tela anterior). */
 function prepararRota(rota) {
-  state.rota = rota; state.busca = ""; state.canal = ""; state.status = ""; state.envio = ""; state.leadsAberto = false; state.czSel = new Set(); state.fidSel = new Set(); state.verAnalise = false; state.czUp = null; if (FRENTE(rota) !== "coldmail") state.cmBusca = ""; if (rota.tipo !== "fornecedor" && rota.tipo !== "cmf") state.fornBusca = ""; if (FRENTE(rota) !== "coldzap") state.czBuscaLista = ""; if (FRENTE(rota) !== "institucional") state.instBusca = "";
+  state.rota = rota; state.busca = ""; state.canal = ""; state.status = ""; state.envio = ""; state.leadsAberto = false; state.czSel = new Set(); state.fidSel = new Set(); state.verAnalise = false; state.czUp = null; if (FRENTE(rota) !== "coldmail") state.cmBusca = ""; if (rota.tipo !== "fornecedor" && rota.tipo !== "cmf") { state.fornBusca = ""; state.fornDois = false; } if (FRENTE(rota) !== "coldzap") state.czBuscaLista = ""; if (FRENTE(rota) !== "institucional") state.instBusca = "";
 }
 /* Abre uma tela. Cada tela vira um passo no histórico do navegador, então o Voltar (do navegador ou do celular) volta tela
    por tela, e não sai do painel. substituir = true troca o passo atual (usado depois de salvar ou excluir, para o Voltar
@@ -1908,11 +1908,19 @@ const fornBate = (c) => bateBusca(state.fornBusca, [c.empresa, c.chave, c.produt
 function fornFiltrados() {
   const todos = fornCampanhas(state.fornMes);
   /* o filtro do retorno usa cmRetornoFiltro, que conta pelos fornecedores do Cold mail */
-  return { todos, forn: todos.filter((c) => fornBate(c) && (!state.cmRetorno || (c.f && cmRetorno(c.f).k === "pendente"))) };
+  return { todos, forn: todos.filter((c) => fornBate(c) && (!state.cmRetorno || (c.f && cmRetorno(c.f).k === "pendente")) && (!state.fornDois || fornTemDois(c))) };
+}
+/* Filtro rápido: só os disparos que foram pelos dois canais (e-mail e WhatsApp). Conta sobre o período escolhido. */
+const fornTemDois = (c) => !!(c.envios.length && c.z);
+function fornDoisFiltro({ todos }) {
+  const n = todos.filter(fornTemDois).length; const on = state.fornDois;
+  if (!n && !on) return "";
+  return `<button type="button" class="filtro-retorno filtro-dois${on ? " on" : ""}" data-forn-dois aria-pressed="${on}" title="${on ? "Mostrar todos os fornecedores" : "Mostrar só os disparos com e-mail e WhatsApp"}"><i class="ti ti-arrows-join" aria-hidden="true"></i>${n} com os dois canais${on ? `<i class="ti ti-x" aria-hidden="true"></i>` : ""}</button>`;
 }
 const fornContagem = ({ todos, forn }) => { const noMes = state.fornMes ? ` em ${nomeMes(state.fornMes).toLowerCase()}` : "";
-  return state.fornBusca.trim() || state.cmRetorno ? `${forn.length} de ${todos.length} fornecedor(es)${noMes}` : `${todos.length} fornecedor(es)${noMes} · mais recentes primeiro`; };
+  return state.fornBusca.trim() || state.cmRetorno || state.fornDois ? `${forn.length} de ${todos.length} fornecedor(es)${noMes}` : `${todos.length} fornecedor(es)${noMes} · mais recentes primeiro`; };
 function fornListaHtml({ todos, forn }) {
+  if (state.fornDois && !state.cmRetorno && todos.length && !forn.length && !state.fornBusca.trim()) return vazio("ti-arrows-join", "Nenhum disparo com os dois canais.", state.fornMes ? "Nenhum fornecedor teve e-mail e WhatsApp neste período." : "Nenhum fornecedor tem lista no ColdZap ainda.");
   if (state.cmRetorno && todos.length && !forn.length && !state.fornBusca.trim()) return vazio("ti-circle-check", "Nenhuma solicitação a responder.", "Todos os disparos já feitos tiveram retorno ao solicitante.");
   if (!todos.length && state.fornMes) return vazio("ti-calendar-off", `Nenhum disparo em ${nomeMes(state.fornMes).toLowerCase()}.`, "Escolha outro mês ou “Todos os meses” no Período.");
   if (!forn.length) return vazio("ti-search-off", "Nenhum fornecedor encontrado.", `Nada com “${esc(state.fornBusca.trim())}”. Confira o nome ou busque pelo ID do cliente.`);
@@ -1923,6 +1931,7 @@ function renderFornLista() {
   const fl = fornFiltrados(); l.innerHTML = fornListaHtml(fl);
   const c = $("fornContagem"); if (c) c.textContent = fornContagem(fl);
   const rf = $("cmRetornoFiltro"); if (rf) rf.innerHTML = cmRetornoFiltro({ todos: fl.todos.filter((x) => x.f).map((x) => x.f) });
+  const df = $("fornDoisFiltro"); if (df) df.innerHTML = fornDoisFiltro(fl);
 }
 function telaFornecedor() {
   cab("Fornecedor", "Cartas com o produto de um fornecedor, a pedido do solicitante. Cada fornecedor reúne o disparo nos dois canais: o e-mail (Cold mail) e o WhatsApp (ColdZap). Aqui as respostas e os orçamentos somam; as taxas de cada canal ficam nas páginas deles.");
@@ -1934,7 +1943,7 @@ function telaFornecedor() {
     <div class="acoes"><button type="button" class="btn secundario" data-ir="coldmail"><i class="ti ti-mail-forward" aria-hidden="true"></i>Cold mail</button><button type="button" class="btn secundario" data-ir="coldzap"><i class="ti ti-brand-whatsapp" aria-hidden="true"></i>ColdZap</button>${state.podeEditar ? `<button type="button" class="btn" data-ir="cm-novo"><i class="ti ti-plus" aria-hidden="true"></i>Novo cold mail</button>` : ""}</div>
     ${periodoSel("fornMes", mes, meses, "Mostra só os disparos com data no mês escolhido. Um fornecedor com o e-mail num mês e o WhatsApp em outro aparece nos dois meses, cada vez com o canal daquele mês.")}
     ${secao("h-fnt", "ti-chart-bar", "Resultado dos disparos", `${mes ? nomeMes(mes) + " · " : ""}E-mail e WhatsApp juntos`, fornKpis(cs))}
-    ${secao("h-fnl", "ti-building-store", "Fornecedores", "", cs.length || mes ? `<div class="busca-barra"><label class="busca-campo" for="fornBusca"><i class="ti ti-search" aria-hidden="true"></i><input type="search" id="fornBusca" value="${esc(state.fornBusca)}" placeholder="Buscar por fornecedor, ID do cliente ou produto" aria-label="Buscar fornecedor" autocomplete="off"></label><span id="cmRetornoFiltro">${cmRetornoFiltro({ todos: fl.todos.filter((x) => x.f).map((x) => x.f) })}</span><span class="note" id="fornContagem" role="status">${fornContagem(fl)}</span></div><div id="fornLista">${fornListaHtml(fl)}</div>`
+    ${secao("h-fnl", "ti-building-store", "Fornecedores", "", cs.length || mes ? `<div class="busca-barra"><label class="busca-campo" for="fornBusca"><i class="ti ti-search" aria-hidden="true"></i><input type="search" id="fornBusca" value="${esc(state.fornBusca)}" placeholder="Buscar por fornecedor, ID do cliente ou produto" aria-label="Buscar fornecedor" autocomplete="off"></label><span id="fornDoisFiltro">${fornDoisFiltro(fl)}</span><span id="cmRetornoFiltro">${cmRetornoFiltro({ todos: fl.todos.filter((x) => x.f).map((x) => x.f) })}</span><span class="note" id="fornContagem" role="status">${fornContagem(fl)}</span></div><div id="fornLista">${fornListaHtml(fl)}</div>`
       : vazio("ti-building-store", "Nenhum disparo de fornecedor ainda.", state.podeEditar ? "Use “Novo cold mail” para lançar o primeiro." : ""), cs.length ? seletorVista() : "")}
   </div>`;
 }
@@ -3547,6 +3556,7 @@ document.addEventListener("click", (ev) => {
   if (ev.target.closest("[data-tema]")) return trocarTema();
   if (ev.target.closest("[data-atualizar]")) return irParaVersao(versaoNova || VERSAO);
   const rt = ev.target.closest("[data-retorno], [data-retorno-desfazer]"); if (rt) return cmMarcarRetorno(rt.dataset.retorno || rt.dataset.retornoDesfazer, rt.dataset.retorno != null);
+  if (ev.target.closest("[data-forn-dois]")) { state.fornDois = !state.fornDois; return renderFornLista(); }
   if (ev.target.closest("[data-retorno-filtro]")) { state.cmRetorno = state.cmRetorno ? "" : "pendente"; return renderFornLista(); }
   const vs = ev.target.closest("[data-vista]");
   if (vs) { state.vista = vs.dataset.vista === "lista" ? "lista" : "caixas"; try { localStorage.setItem(CHAVE_VISTA, state.vista); } catch (e) {} return render(); }
