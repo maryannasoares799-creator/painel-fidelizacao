@@ -13,6 +13,7 @@
   --sombra: 0 1px 2px rgba(15, 27, 45, .05), 0 6px 20px -12px rgba(15, 27, 45, .14);
   --sombra-hover: 0 2px 4px rgba(15, 27, 45, .06), 0 16px 32px -16px rgba(1, 47, 115, .32);
   --raio: 14px;
+  --marca-trecho: #fde68a; --marca-trecho-linha: #eab308;
   --body: "Inter", "Segoe UI", Roboto, system-ui, sans-serif;
   --display: var(--body);
   --mono: "JetBrains Mono", ui-monospace, Consolas, monospace;
@@ -24,6 +25,7 @@
   --f-fid: #5a8fe0; --f-fid-soft: #172a47; --f-inst: #cf7f22; --f-inst-soft: #362613; --f-cz: #24a898; --f-cz-soft: #0f312d; --f-cm: #a970ec; --f-cm-soft: #261c3f;
   --ok: #5cc98a; --ok-soft: #133523; --bad: #f08a80; --bad-soft: #3b1c1b; --neutro: #91a2ba; --neutro-soft: #1b2638;
   --cl-a: #a9c6f0; --cl-b: #5a8fe0; --cl-c: #2f5a9a; --cl-fora: #4a5870;
+  --marca-trecho: #5c4a12; --marca-trecho-linha: #d4a72c;
   --sombra: 0 1px 2px rgba(0, 0, 0, .3); --sombra-hover: 0 12px 28px -14px rgba(0, 0, 0, .6); color-scheme: dark } }
 :root[data-theme="dark"] {
   --bg: #0b1220; --surface: #121b2c; --surface-2: #0f1828; --ink: #e6ecf5; --ink-2: #c3cede; --muted: #a6b5cb; --line: #24324c; --line-soft: #1b273b;
@@ -32,6 +34,7 @@
   --f-fid: #5a8fe0; --f-fid-soft: #172a47; --f-inst: #cf7f22; --f-inst-soft: #362613; --f-cz: #24a898; --f-cz-soft: #0f312d; --f-cm: #a970ec; --f-cm-soft: #261c3f;
   --ok: #5cc98a; --ok-soft: #133523; --bad: #f08a80; --bad-soft: #3b1c1b; --neutro: #91a2ba; --neutro-soft: #1b2638;
   --cl-a: #a9c6f0; --cl-b: #5a8fe0; --cl-c: #2f5a9a; --cl-fora: #4a5870;
+  --marca-trecho: #5c4a12; --marca-trecho-linha: #d4a72c;
   --sombra: 0 1px 2px rgba(0, 0, 0, .3); --sombra-hover: 0 12px 28px -14px rgba(0, 0, 0, .6); color-scheme: dark }
 
 *, *::before, *::after { box-sizing: border-box; }
@@ -819,6 +822,10 @@ input[type="checkbox"] { accent-color: var(--marinho-ativo); width: 16px; height
 .g-leitura { margin: 0; padding-left: 18px; display: grid; gap: 6px; font-size: 13.5px; color: var(--ink-2); }
 .g-envios { display: grid; gap: 8px; font-size: 13px; }
 .g-envio { display: grid; gap: 4px; padding: 8px 10px; background: var(--surface-2); border-radius: 9px; }
+/* o motivo da classificação e o trecho da carta que define o tema */
+.arv-porque { padding: 6px 10px; border-left: 3px solid var(--marca-trecho-linha); background: var(--surface); border-radius: 0 8px 8px 0; color: var(--ink-2); }
+.arv-porque b { color: var(--ink); }
+.g-envio mark { background: var(--marca-trecho); color: var(--ink); border-radius: 3px; padding: 1px 2px; box-decoration-break: clone; -webkit-box-decoration-break: clone; }
 .g-sem { margin: 0; padding-left: 18px; display: grid; gap: 4px; font-size: 13px; }
 .g-bib { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 16px; }
 .g-bib ul { list-style: none; margin: 6px 0 0; padding: 0; display: grid; gap: 10px; }

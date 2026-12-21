@@ -33,6 +33,21 @@ function faltaArvore(pre, x) {
   $(pre + "arvore_" + k[0])?.focus();
   return `Escolha ${k[0] === "base" ? "a base" : k[0] === "abordagem" ? "a abordagem" : "o tema da carta"}: é a árvore do Estudo das cartas.`;
 }
+/* Por que a carta recebeu esse tema (arvore_motivo) e os trechos que mostram isso (arvore_trechos, um por linha). Opcionais: aparecem no Estudo das cartas. */
+const camposMotivo = (pre, d, dis = "") => `<label class="campo largo" for="${pre}arvore_motivo">Por que esse tema (opcional)<input type="text" id="${pre}arvore_motivo" value="${esc(d.arvore_motivo || "")}" placeholder="Ex.: o fornecedor produz em SP e atende todo o estado"${dis}></label>
+      <label class="campo largo" for="${pre}arvore_trechos">Trechos da carta que mostram o tema (opcional, um por linha)<textarea id="${pre}arvore_trechos" rows="2" placeholder="Copie da carta. No Estudo das cartas, eles aparecem destacados"${dis}>${esc(d.arvore_trechos || "")}</textarea></label>`;
+const lerMotivo = (pre) => ({ arvore_motivo: ($(pre + "arvore_motivo")?.value ?? "").trim(), arvore_trechos: ($(pre + "arvore_trechos")?.value ?? "").trim() });
+/* O texto com os trechos marcados. Diferença de espaço, de quebra de linha ou de maiúscula não atrapalha; trecho que não está no texto é ignorado. */
+function marcarTrechos(texto, trechos) {
+  const t = String(texto ?? ""); const partes = [];
+  String(trechos || "").split("\n").map((x) => x.trim()).filter(Boolean).forEach((x) => {
+    const re = new RegExp(x.split(/\s+/).map((p) => p.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("\\s+"), "gi");
+    for (const m of t.matchAll(re)) partes.push([m.index, m.index + m[0].length]);
+  });
+  partes.sort((p, q) => p[0] - q[0]); let i = 0; let html = "";
+  partes.forEach(([ini, fim]) => { if (fim <= i) return; const de = Math.max(ini, i); html += esc(t.slice(i, de)) + `<mark>${esc(t.slice(de, fim))}</mark>`; i = fim; });
+  return html + esc(t.slice(i));
+}
 /* A lista nova do ColdZap começa com a classificação do último envio de e-mail do mesmo fornecedor. */
 const cmArvUltima = (fo) => { const u = (fo?.envios || []).filter(arvCompleta).pop(); return u ? { arvore_base: u.arvore_base, arvore_abordagem: u.arvore_abordagem, arvore_tema: u.arvore_tema } : {}; };
 const state = {
@@ -632,6 +647,7 @@ function telaFidForm(id, visaoPre) {
       <p class="note largo" style="margin:0;grid-column:1 / -1">${ARV_NOTA}</p>
       ${camposArvore("f_", d, dis)}
       <label class="campo largo" for="f_carta_texto">Texto da carta (opcional)<textarea id="f_carta_texto" rows="6" placeholder="Cole a carta como foi para o BillionMail, para ela entrar no Estudo das cartas"${dis}>${esc(d.carta_texto || "")}</textarea></label>
+      ${camposMotivo("f_", d, dis)}
       <label class="campo largo" for="f_obs">Observação<textarea id="f_obs" rows="2"${dis}>${esc(d.obs || "")}</textarea></label>
     </div></fieldset>
     <fieldset><legend>E-mail · BillionMail</legend><p class="note" style="margin:0">Copie da tela de Analytics: o Success em quantidade e os percentuais como aparecem (aceita vírgula). Se o e-mail ainda não saiu, deixe em branco.</p><div class="campos">
@@ -703,7 +719,7 @@ async function salvarFid(form) {
   const wModo = form.dataset.wsel || "numeros";
   const dados = {
     manual: true, visao, pasta: visao === "produto" ? v("pasta") : "", segmento: visao === "necessidade" ? v("segmento") : "", nome: v("nome"), data: v("data"),
-    periodo_inicio: v("periodo_inicio"), periodo_fim: v("periodo_fim"), remetente: v("remetente"), carta: v("carta"), ...lerArvore("f_"), carta_texto: v("carta_texto"), obs: v("obs"), tamanho_base: n("tamanho_base"), base_limpa_email: n("base_limpa_email"), base_link: v("base_link"),
+    periodo_inicio: v("periodo_inicio"), periodo_fim: v("periodo_fim"), remetente: v("remetente"), carta: v("carta"), ...lerArvore("f_"), ...lerMotivo("f_"), carta_texto: v("carta_texto"), obs: v("obs"), tamanho_base: n("tamanho_base"), base_limpa_email: n("base_limpa_email"), base_link: v("base_link"),
     bm: { enviados: n("enviados"), delivered_pct: pc("delivered_pct"), opened_pct: pc("opened_pct"), clicked_pct: pc("clicked_pct"), bounced_pct: pc("bounced_pct") },
     retorno: {
       email: { respostas: n("e_respostas"), interessados: n("e_interessados"), pedidos: fidPedidos(form.dataset.id, n("e_pedidos")), sairam: n("e_sairam") },
@@ -970,6 +986,7 @@ function telaInstForm(id) {
     <fieldset><legend>Carta</legend><p class="note" style="margin:0">Classifique a carta e cole o texto como foi para o BillionMail. ${ARV_NOTA}</p><div class="campos">
       ${camposArvore("i_", d, dis)}
       <label class="campo largo" for="i_carta">Carta enviada<textarea id="i_carta" rows="8" placeholder="Cole aqui a carta, da saudação à assinatura"${dis}>${esc(d.carta || "")}</textarea></label>
+      ${camposMotivo("i_", d, dis)}
     </div></fieldset>
     <fieldset><legend>BillionMail</legend><p class="note" style="margin:0">Copie da tela de Analytics: o Success em quantidade e os percentuais como aparecem (aceita vírgula).</p><div class="campos">
       ${f("enviados", "Enviados (Success)", "number", bm.enviados, ' min="0" step="1" inputmode="numeric"')}
@@ -1003,7 +1020,7 @@ async function salvarInst(form) {
   const agora = new Date().toISOString();
   const dados = {
     segmento: v("segmento"), solicitante: v("solicitante"), data_solicitacao: v("data_solicitacao"), data_disparo: v("data_disparo"),
-    base_ab: v("base_ab") || "Inteira", remetente: v("remetente"), assunto: v("assunto"), ...lerArvore("i_"), carta: v("carta"), base_link: v("base_link"),
+    base_ab: v("base_ab") || "Inteira", remetente: v("remetente"), assunto: v("assunto"), ...lerArvore("i_"), ...lerMotivo("i_"), carta: v("carta"), base_link: v("base_link"),
     tamanho_base: n("tamanho_base"), base_limpa: n("base_limpa"),
     bm: { enviados: n("enviados"), delivered_pct: p("delivered_pct"), opened_pct: p("opened_pct"), clicked_pct: p("clicked_pct"), bounced_pct: p("bounced_pct") },
     respostas: n("respostas"), orcamentos: n("orcamentos"), obs: v("obs"), atualizado_em: agora,
@@ -1595,14 +1612,15 @@ const saudeHtml = (d) => saudeEnvio(d).map((a) => `<p class="saude ${a.nivel}"><
 const FRENTE_GANCHO = { coldmail: "Cold mail", produto: "Reativação por produto", necessidade: "Reativação por segmento", institucional: "Institucional" };
 function enviosEstudo() {
   const hj = hojeLocal(); const out = [];
+  const mot = (d) => ({ motivo: d.arvore_motivo || "", trechos: d.arvore_trechos || "" });
   const nums = (d) => { const c = instCalc(d); return { env: c.env, ent: c.entregues, alc: c.entregues, abertos: c.abertos, cliques: c.cliques, resp: c.respostas, orc: c.orcamentos }; };
   state.cm.filter((d) => cmEnviado(d) && temMetrica(d)).forEach((d) => out.push({ f: "coldmail", fr: "coldmail", canal: "email", arv: arvDe(d), nome: String(d.empresa || "").trim(), sub: baseNome(d), data: d.data_disparo,
-    gancho: d.gancho || "", assunto: d.assunto || "", carta: d.carta || "", ...nums(d), ir: `cmf:${cmK(d)}`, editar: `cm:${d.id}` }));
+    gancho: d.gancho || "", assunto: d.assunto || "", carta: d.carta || "", ...mot(d), ...nums(d), ir: `cmf:${cmK(d)}`, editar: `cm:${d.id}` }));
   state.inst.filter((d) => d.data_disparo && d.data_disparo <= hj && temMetrica(d)).forEach((d) => out.push({ f: "institucional", fr: "institucional", canal: "email", arv: arvDe(d), nome: d.segmento || "Institucional", sub: baseNome(d), data: d.data_disparo,
-    gancho: d.gancho || "", assunto: d.assunto || "", carta: d.carta || "", ...nums(d), ir: `inst:${d.id}`, editar: `inst:${d.id}` }));
+    gancho: d.gancho || "", assunto: d.assunto || "", carta: d.carta || "", ...mot(d), ...nums(d), ir: `inst:${d.id}`, editar: `inst:${d.id}` }));
   state.disparos.filter((d) => dataEnvio(d) && temMetrica(d)).forEach((d) => { const em = metricasDisparo(d).email; const pa = pastaDe(d);
     out.push({ f: visaoDe(d), fr: "reativacao", canal: "email", arv: arvDe(d), nome: `${pa ? pa.nome + " · " : ""}${d.nome || ""}`, sub: d.segmento || "", data: String(dataEnvio(d)).slice(0, 10),
-      gancho: d.gancho || "", assunto: d.carta || "", carta: d.carta_texto || "", ...nums(d), resp: em.respostas || 0, orc: em.pedidos || 0, ir: `disparo:${d.id}`, editar: d.manual ? `fid-editar:${d.id}` : "" }); });
+      gancho: d.gancho || "", assunto: d.carta || "", carta: d.carta_texto || "", ...mot(d), ...nums(d), resp: em.respostas || 0, orc: em.pedidos || 0, ir: `disparo:${d.id}`, editar: d.manual ? `fid-editar:${d.id}` : "" }); });
   return out.sort((a, b) => String(b.data).localeCompare(String(a.data)));
 }
 /* ---------- Estudo das cartas: a árvore de cada frente (base › abordagem › tema) ----------
@@ -1613,10 +1631,11 @@ const CANAIS_ARV = { email: "E-mail", whatsapp: "WhatsApp" };
 function enviosArvore() {
   const hj = hojeLocal(); const out = enviosEstudo();
   state.cz.forEach((d) => { const m = czMetricas(d); const dt = String(d.data || "").slice(0, 10); if (!dt || dt > hj || !m.enviados) return;
-    out.push({ f: "coldzap", fr: "coldzap", canal: "whatsapp", arv: arvDe(d), nome: String(d.empresa || "").trim(), sub: d.produto || "", data: dt, assunto: "", carta: "",
+    const em = state.cm.filter((c) => normChave(c.chave) && normChave(c.chave) === normChave(d.chave) && c.arvore_tema === d.arvore_tema && c.arvore_motivo).sort((p, q) => String(p.data_disparo).localeCompare(String(q.data_disparo))).pop();
+    out.push({ f: "coldzap", fr: "coldzap", canal: "whatsapp", arv: arvDe(d), nome: String(d.empresa || "").trim(), sub: d.produto || "", data: dt, assunto: "", carta: "", motivo: em?.arvore_motivo || "",
       env: m.enviados, alc: m.enviados, resp: m.respostas, orc: m.orcamentos, ir: `czd:${d.id}`, editar: `cz-editar:${d.id}` }); });
   state.disparos.filter((d) => dataEnvio(d)).forEach((d) => { const w = metricasDisparo(d).whatsapp; if (!w.enviados) return; const pa = pastaDe(d);
-    out.push({ f: visaoDe(d), fr: "reativacao", canal: "whatsapp", arv: arvDe(d), nome: `${pa ? pa.nome + " · " : ""}${d.nome || ""}`, sub: d.segmento || "", data: String(dataEnvio(d)).slice(0, 10), assunto: "", carta: "",
+    out.push({ f: visaoDe(d), fr: "reativacao", canal: "whatsapp", arv: arvDe(d), nome: `${pa ? pa.nome + " · " : ""}${d.nome || ""}`, sub: d.segmento || "", data: String(dataEnvio(d)).slice(0, 10), assunto: "", carta: "", motivo: d.arvore_motivo || "",
       env: w.enviados, alc: w.enviados, resp: w.respostas, orc: w.pedidos, ir: `disparo:${d.id}`, editar: d.manual ? `fid-editar:${d.id}` : "" }); });
   return out.sort((a, b) => String(b.data).localeCompare(String(a.data)));
 }
@@ -1636,8 +1655,8 @@ function arvFiltro(todos) {
 }
 function arvEnvioHtml(e) {
   const nums = e.canal === "email" ? `${e.ent} entregues · lido ${pctTxt(e.abertos, e.ent)} · cliques ${pctTxt(e.cliques, e.ent)}` : `${e.env} enviados`;
-  return `<div class="g-envio"><div><button type="button" class="linkbtn" data-ir="${esc(e.ir)}">${esc(e.nome)}</button> <span class="note">${fmtData(e.data)}${e.sub ? " · " + esc(e.sub) : ""}${e.assunto ? ` · “${esc(String(e.assunto).trim())}”` : ""}</span></div>
-    <span class="note">${nums} · ${e.resp} resposta(s), <b>${pctTxt(e.resp, e.alc)}</b> · ${e.orc} orçamento(s)</span>${e.carta ? `<details class="carta-env"><summary>Ver a carta</summary><div class="carta-txt">${esc(e.carta)}</div></details>` : ""}</div>`;
+  return `<div class="g-envio"><div><button type="button" class="linkbtn" data-ir="${esc(e.ir)}">${esc(e.nome)}</button> <span class="note">${fmtData(e.data)}${e.sub ? " · " + esc(e.sub) : ""}${e.assunto ? ` · “${marcarTrechos(String(e.assunto).trim(), e.trechos)}”` : ""}</span></div>
+    <span class="note">${nums} · ${e.resp} resposta(s), <b>${pctTxt(e.resp, e.alc)}</b> · ${e.orc} orçamento(s)</span>${e.motivo ? `<p class="arv-porque"><b>Por que ${esc(e.arv.tema)}:</b> ${esc(e.motivo)}${e.canal === "whatsapp" ? ` <span class="note">(pela carta do e-mail deste disparo)</span>` : ""}</p>` : ""}${e.carta ? `<details class="carta-env"><summary>Ver a carta</summary>${e.trechos ? `<p class="note" style="margin-top:8px"><mark>Destacado</mark> na carta e no assunto: o que define o tema.</p>` : ""}<div class="carta-txt">${marcarTrechos(e.carta, e.trechos)}</div></details>` : ""}</div>`;
 }
 /* Um ramo: nome, barra da taxa de resposta (em relação à maior taxa da frente) e números. Ramo vazio fica à vista, sem abrir. */
 function arvRamo(nivel, nome, sobre, x, ref, corpo, aberto) {
@@ -2680,6 +2699,7 @@ function telaCmForm(id, chavePre) {
     <fieldset><legend>Carta</legend><p class="note" style="margin:0">Classifique a carta e cole o texto como foi para o BillionMail. O painel usa nas comparações, no Estudo das cartas e nos pedidos à IA. ${ARV_NOTA}</p><div class="campos">
       ${camposArvore("c_", d, dis)}
       <label class="campo largo" for="c_carta">Carta enviada<textarea id="c_carta" rows="8" placeholder="Cole aqui a carta, da saudação à assinatura"${dis}>${esc(d.carta || "")}</textarea></label>
+      ${camposMotivo("c_", d, dis)}
     </div></fieldset>
     <fieldset><legend>BillionMail</legend><p class="note" style="margin:0">A base de cada canal vem sozinha, pelo ID do cliente. O "Enviados" já vem com a base do e-mail: troque só se o Success do BillionMail for outro número. Os percentuais, copie da tela de Analytics como aparecem (aceita vírgula).</p>
       ${cmCanaisHtml(id, d.chave, d.base_limpa, d.base_ab)}<div class="campos">
@@ -2719,7 +2739,7 @@ async function salvarCm(form) {
   const dados = {
     frente: "coldmail", empresa: v("empresa"), chave: v("chave"), produto: v("produto"), solicitante: v("solicitante"),
     data_solicitacao: v("data_solicitacao"), data_disparo: v("data_disparo"), base_ab: v("base_ab") || "Inteira",
-    remetente: v("remetente"), assunto: v("assunto"), ...lerArvore("c_"), carta: v("carta"), base_link: v("base_link"), tamanho_base: n("tamanho_base"), base_limpa: n("base_limpa"),
+    remetente: v("remetente"), assunto: v("assunto"), ...lerArvore("c_"), ...lerMotivo("c_"), carta: v("carta"), base_link: v("base_link"), tamanho_base: n("tamanho_base"), base_limpa: n("base_limpa"),
     bm: { enviados: ($("c_enviados")?.dataset.auto === "1" ? null : n("enviados")) ?? (metricas ? n("base_limpa") : null), delivered_pct: p("delivered_pct"), opened_pct: p("opened_pct"), clicked_pct: p("clicked_pct"), bounced_pct: p("bounced_pct") },
     respostas: n("respostas"), orcamentos: nOrc, obs: v("obs"), atualizado_em: agora,
   };
