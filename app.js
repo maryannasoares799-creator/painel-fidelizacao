@@ -2247,11 +2247,19 @@ const pctTxt = (a, b) => (b ? br(pct(a, b)) + "%" : "—");
 let iaModo = (() => { try { return localStorage.getItem("painel.ia") === "geral" ? "geral" : "claude"; } catch (e) { return "claude"; } })();
 const naIA = (claude, geral) => (iaModo === "claude" ? claude : geral);
 const IA_CONTEXTO = "Contexto: cold mail B2B do Soluções Industriais, um marketplace B2B. Os e-mails saem pelo BillionMail para empresas que já cotaram algo na plataforma e oferecem o produto de um fornecedor cliente. Se você tiver o arquivo \"Regras do time · cold mail\", siga o arquivo.";
+/* Regras do supervisor (17/12/2026), aprovadas em 21/12/2026: valem para o cold mail e para a Reativação. */
+const IA_REGRAS_SUPERVISOR = [
+  "- O motivo do contato vem numa frase natural e direta, ligada ao uso do lead. Nada de cena fantasiada, frase de efeito (\"faz mais diferença do que parece\") nem \"Pensando nisso, gostaria de apresentar…\".",
+  "- Uma pergunta só, de necessidade e ligada à oferta: \"Vocês estão precisando …?\". A pergunta de estado (\"como está…?\") entra só como versão B de um teste A/B.",
+];
 const IA_REGRAS_CARTA = [
   "- Carta atraente e de leitura dinâmica, em blocos: uma ideia por parágrafo de 1 ou 2 linhas. Nunca texto corrido.",
   "- Parece e-mail de pessoa para pessoa, não propaganda: sem negrito, emoji, caixa alta, imagem ou botão.",
-  "- Saudação: \"Olá, {{ .Subscriber.name }}. Tudo bem?\" (variável do BillionMail). Não use outras variáveis.",
-  "- Ordem: saudação; remetente (\"Me chamo [Remetente] e faço parte da área de Novos Negócios do Soluções Industriais.\"); o motivo do contato, ligado ao que o lead já cotou ou ao segmento dele; a dor numa cena concreta; o fornecedor com uma credencial e 3 ou 4 itens em lista; uma pergunta de diagnóstico; um convite leve, sem compromisso; a linha \"Se preferir, também pode entrar em contato pelo WhatsApp:\" com \"Clique aqui.\" embaixo; a assinatura \"Novos Negócios | Soluções Industriais\".",
+  "- Saudação: \"Olá, {{ .Subscriber.name }}. Tudo bem?\" (variável do BillionMail).",
+  "- Três opções de carta, com estruturas diferentes (não a mesma carta com frases trocadas). Uma é sempre o Esqueleto revisado, abaixo. Recomende uma.",
+  "- Esqueleto revisado, nesta ordem: saudação; \"Me chamo [Remetente], do Soluções Industriais.\" (sem área); \"Estou retomando o contato porque vocês já fizeram cotações em nossa plataforma.\"; o motivo, que já apresenta o fornecedor (\"Se vocês usam [X], para [Y], vale conhecer a [Fornecedor].\"); \"Ela é nossa parceira em [especialidade], com atendimento em [região], e trabalha com:\" e 3 tópicos curtos; uma frase curta de contexto (\"Assim, vocês …\"); a pergunta, isolada numa linha; \"Se sim, é só responder a este e-mail que eu faço a ponte com a [Fornecedor], sem compromisso.\"; \"Ou, se preferirem, podem falar com a gente pelo WhatsApp:\" com \"Clique aqui.\" embaixo; \"Atenciosamente,\" e a assinatura \"[Remetente] | Soluções Industriais\".",
+  ...IA_REGRAS_SUPERVISOR,
+  "- Variáveis, sempre com texto reserva. Se a base cotou o mesmo produto ou um ligado a ele: \"Estou retomando o contato porque vocês já {{ if .Subscriber.produto_cotado }}cotaram {{ .Subscriber.produto_cotado }}{{ else }}fizeram cotações{{ end }} em nossa plataforma.\" Se a base é por segmento, o tipo de negócio entra no motivo, por exemplo: \"Se vocês usam som {{ if .Subscriber.local }}{{ .Subscriber.local }}{{ else }}no espaço{{ end }}, …\". Cotação sem relação com o fornecedor não é citada.",
   "- Um tema por carta, só com fatos verdadeiros. Classifique a carta na árvore do time: base (Metabase, quem já cotou, ou Enriquecida, leads novos), abordagem (Direta, o mesmo produto que o lead cotou, ou Indireta, outro produto ligado à cotação ou ao segmento) e tema (" + ARV_TEMAS.map(([t]) => t).join(", ") + ").",
   "- Nunca invente números, prazos, clientes nem histórico do lead.",
   "- Assuntos curtos (até uns 50 caracteres), naturais, sem promessa nem urgência (nada de \"grátis\", \"urgente\", \"última chance\").",
@@ -2260,7 +2268,7 @@ const IA_REGRAS_FOLLOWUP = [
   "- Só para quem não respondeu. Antes de enviar, tire da lista quem respondeu, os bounces, os descadastrados e quem marcou como spam.",
   "- Follow-up 1, no 3º dia útil, em duas versões: para quem NÃO ABRIU, a mesma proposta com assunto novo e abertura reescrita, mais curta que a carta original; para quem ABRIU E NÃO RESPONDEU, uma retomada bem curta, com o mesmo assunto da carta original e uma pergunta fácil de responder.",
   "- Follow-up 2, no 7º dia útil: um texto só, curto e educado, dizendo que é o último contato sobre o assunto.",
-  "- Em todos: \"Olá, {{ .Subscriber.name }}.\" na saudação, o mesmo remetente, o nome do fornecedor e o produto de novo, uma única pergunta e outro ângulo da dor, sem repetir frases da carta.",
+  "- Em todos: \"Olá, {{ .Subscriber.name }}.\" na saudação, o mesmo remetente, a assinatura \"[Remetente] | Soluções Industriais\" (sem área), o nome do fornecedor e o produto de novo, uma única pergunta e outro ângulo da dor, sem repetir frases da carta.",
   "- Nunca use \"vi que você abriu meu e-mail\", \"ainda está aí?\", \"não recebi retorno\", \"Re:\" ou \"Fwd:\" falsos no assunto, preço, concorrente, anexo, imagem ou mais de um link.",
 ];
 const IA_REGRAS_SPAM = [
@@ -2301,7 +2309,7 @@ function pedidoCarta(f) {
     ...(envios.length ? envios.map((d) => linhaEnvioClaude(d)) : ["Primeiro envio deste fornecedor."]), "",
     ...naIA([], ["REGRAS DO TIME (resumo)", ...IA_REGRAS_CARTA, ""]),
     "O QUE EU PRECISO",
-    naIA("- A carta pronta para o BillionMail, com 2 ou 3 sugestões de assunto e o bloco \"Para o registro\", com a classificação da carta na árvore (base, abordagem e tema).", "- A carta pronta para o BillionMail, com 2 ou 3 sugestões de assunto e a classificação da carta na árvore (base, abordagem e tema)."),
+    naIA("- As três opções de carta, com estruturas diferentes, recomendando uma. Com a escolhida, a carta pronta para o BillionMail, 2 ou 3 sugestões de assunto e o bloco \"Para o registro\", com a classificação da carta na árvore (base, abordagem e tema).", "- As três opções de carta, recomendando uma. Com a escolhida, a carta pronta para o BillionMail, 2 ou 3 sugestões de assunto e a classificação da carta na árvore (base, abordagem e tema)."),
     ...(envios.length ? ["- Varie o tema ou a abordagem e o assunto em relação aos envios anteriores."] : []),
   ].join("\n");
 }
@@ -2456,9 +2464,9 @@ function pedidoCzAnalise(lista, oque) {
 const IA_CONTEXTO_REAT = "Contexto: o Soluções Industriais é um marketplace B2B. A Reativação manda e-mail (pelo BillionMail) e WhatsApp para empresas que já cotaram na plataforma, mostrando outras opções do que cotaram (por produto) ou o que o segmento delas costuma comprar (por segmento). Não há um fornecedor específico: quem responde é encaminhado aos fornecedores certos.";
 const IA_REGRAS_REAT = (k) => [
   "- Três opções de carta com estruturas diferentes (não a mesma carta com frases trocadas). Recomende uma, com nota de 1 a 10.",
-  "- Carta em blocos curtos, uma ideia por parágrafo. Saudação \"Olá, {{ .Subscriber.name }}. Tudo bem?\" e o remetente da área de Novos Negócios do Soluções Industriais.",
+  "- Carta em blocos curtos, uma ideia por parágrafo. Saudação \"Olá, {{ .Subscriber.name }}. Tudo bem?\"; remetente \"Me chamo [Remetente], do Soluções Industriais.\"; assinatura \"[Remetente] | Soluções Industriais\". Sempre sem área: o \"Novos Negócios\" saiu.",
   "- Diga que o lead já cotou com a gente, com {{ .Subscriber.produto_cotado }} (o último produto que ele cotou).",
-  "- A pergunta é de estado (\"como está…?\", \"ainda é a melhor opção?\"), não de necessidade (\"têm alguma demanda?\"). No estudo das cartas, ela teve três vezes mais resposta.",
+  ...IA_REGRAS_SUPERVISOR,
   "- Apresente a plataforma assim: plataforma B2B em que vocês descrevem o que precisam e recebem propostas de vários fornecedores, tudo em um só lugar. Nunca cite número de produtos ou de fornecedores.",
   k === "produto"
     ? "- Por produto: liste as outras opções do mesmo produto em 3 tópicos, e o tipo que o lead cotou sai da lista. No BillionMail, cada tópico é um atributo (op1, op2 e op3), preenchido conforme o tipo cotado."
@@ -2547,7 +2555,7 @@ function pedidoReativacao(k, a) {
     "Quem envia o WhatsApp: [preencher]", "",
     semEst ? "O QUE OFERECER (ainda sem estratégia no painel)" : "O QUE OFERECER (Estratégia do painel)", ...oferta, "",
     ...anteriores,
-    ...(ult?.carta_texto ? ["", a.outro ? `CARTA DO ÚLTIMO DISPARO ${v.nome.toUpperCase()} (modelo aprovado; varie a estrutura)` : "CARTA DO ÚLTIMO DISPARO (para variar a estrutura e não repetir frases)", String(ult.carta_texto).trim()] : []), "",
+    ...(ult?.carta_texto ? ["", a.outro ? `CARTA DO ÚLTIMO DISPARO ${v.nome.toUpperCase()} (varie a estrutura; onde ela for diferente das regras do time, valem as regras)` : "CARTA DO ÚLTIMO DISPARO (para variar a estrutura e não repetir frases; onde ela for diferente das regras do time, valem as regras)", String(ult.carta_texto).trim()] : []), "",
     "OUTROS DISPAROS DOS ÚLTIMOS 30 DIAS (tire da base quem já recebeu)",
     ...(recentes.length ? recentes.map(linhaDisparoReat) : ["- Nenhum outro disparo de Reativação."]),
     ...(cms.length ? [`- Cold mail: ${cms.join(" · ")}`] : []),
