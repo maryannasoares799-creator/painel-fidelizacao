@@ -273,6 +273,7 @@ body.sem-menu #view { display: grid; justify-items: center; }
 .progresso .legenda i { width: 8px; height: 8px; border-radius: 2px; display: inline-block; }
 .seg-ok { background: var(--cor, var(--ok)); }
 .seg-bad { background: var(--bad); }
+.seg-aviso { background: var(--marca-trecho-linha); }
 .seg-neutro { background: color-mix(in srgb, var(--neutro) 35%, var(--line)); }
 .seg-a { background: var(--cl-a); } .seg-b { background: var(--cl-b); } .seg-c { background: var(--cl-c); } .seg-fora { background: var(--cl-fora); }
 

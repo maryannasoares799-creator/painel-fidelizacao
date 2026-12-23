@@ -2944,6 +2944,14 @@ function totaisFrentes(mes = "") {
   base.limpa = ds.reduce((a, d) => a + (num(d.base_limpa_email) ?? metricasDisparo(d).email.total ?? 0), 0) + i.limpa + cs.reduce((a, d) => a + (num(d.base_limpa) || 0), 0);
   return { f, i, c, z, ds, is, cs, zs, base, enviados: f.enviados + i.env + c.env + z.enviados, respostas: f.respostas + i.respostas + c.respostas + z.respostas, orcamentos: f.pedidos + i.orcamentos + c.orcamentos + z.orcamentos };
 }
+/* Barra de envio das frentes de e-mail (Cold mail e Institucional). O e-mail sai de uma vez: "Enviados" vem do BillionMail e
+   "Aguardando envio" é a base limpa dos disparos programados. Disparo que já saiu sem os números lançados aparece à parte. */
+function progressoEmail(lista, enviados) {
+  const limpa = (l) => l.reduce((a, d) => a + (num(d.base_limpa) || 0), 0);
+  const fila = limpa(lista.filter((d) => !cmEnviado(d))); const semNum = limpa(lista.filter((d) => cmEnviado(d) && !temMetrica(d)));
+  const total = enviados + fila + semNum; if (!total) return "";
+  return progresso([["Enviados", enviados, "seg-ok"], ...(semNum ? [["Falta lançar os números", semNum, "seg-aviso"]] : []), ["Aguardando envio", fila, "seg-neutro"]], total);
+}
 /* Meses que têm algum disparo, do mais recente para o mais antigo. */
 function mesesGeral() {
   const set = new Set(); const add = (dt) => { if (dt) set.add(String(dt).slice(0, 7)); };
@@ -3133,8 +3141,8 @@ function telaGeral() {
     ${secao("h-fr", "ti-layout-columns", `As quatro frentes ${ajuda("Clique numa frente para ver os disparos e marcar as respostas.")}`, mes ? nomeMes(mes) : "", `<div class="frentes">
       ${frente("fidelizacao", `${t.ds.length} disparo(s)`, [["Enviados", f.enviados], ["Responderam", f.respostas], ["Interessados", f.interessados], ["Orçamentos", f.pedidos]],
         progresso([["Enviados", f.enviados, "seg-ok"], ["Aguardando envio", Math.max(0, f.total - f.enviados), "seg-neutro"]], f.total))}
-      ${frente("institucional", `${t.is.length} disparo(s)`, [["Entregues", i.entregues], ["% lido", `${br(pct(i.abertos, i.entregues))}%`], ["Respostas", i.respostas], ["Orçamentos", i.orcamentos]])}
-      ${frente("coldmail", `${nForn} fornecedor(es)`, [["Entregues", c.entregues], ["% lido", `${br(pct(c.abertos, c.entregues))}%`], ["Respostas", c.respostas], ["Orçamentos", c.orcamentos]])}
+      ${frente("institucional", `${t.is.length} disparo(s)`, [["Entregues", i.entregues], ["% lido", `${br(pct(i.abertos, i.entregues))}%`], ["Respostas", i.respostas], ["Orçamentos", i.orcamentos]], progressoEmail(t.is, i.env))}
+      ${frente("coldmail", `${nForn} fornecedor(es)`, [["Entregues", c.entregues], ["% lido", `${br(pct(c.abertos, c.entregues))}%`], ["Respostas", c.respostas], ["Orçamentos", c.orcamentos]], progressoEmail(t.cs, c.env))}
       ${frente("coldzap", `${t.zs.length} lista(s)`, [["Enviados", z.enviados], ["Número não existe", z.nao_existe], ["Responderam", z.respostas], ["Orçamentos", z.orcamentos]], czProgresso(z))}
     </div>`)}
     <div class="grade-2 igual">
