@@ -893,3 +893,21 @@ button.chip:hover, button.chip:focus-visible { box-shadow: inset 0 0 0 1px curre
 .filtro-retorno.filtro-dois { color: var(--primaria-ink); }
 .filtro-retorno.filtro-dois:hover, .filtro-retorno.filtro-dois:focus-visible { border-color: var(--primaria); }
 .filtro-retorno.filtro-dois.on { background: var(--primaria-soft); border-color: var(--primaria); }
+
+/* ---------- Disparo conjunto (um disparo para mais de um cliente) ---------- */
+.tag.conj { background: var(--f-cm-soft); color: var(--f-cm); font-size: 11.5px; padding: 2px 9px; gap: 5px; width: fit-content; }
+.tabela-forn .who .tag.conj { margin: 4px 0 2px; }
+.tabela-conj .linkbtn.forn { font-weight: 600; color: var(--ink); text-decoration: none; }
+.tabela-conj .linkbtn.forn:hover { color: var(--f-cm); text-decoration: underline; }
+.tabela-conj td small { display: block; font-size: 12px; color: var(--muted); margin-top: 2px; }
+.tabela-conj td.prod { font-size: 13px; color: var(--ink-2); min-width: 220px; max-width: 360px; }
+.tabela-conj td.data { white-space: nowrap; }
+.tabela-conj tr.clicavel { cursor: pointer; }
+.tabela-conj th, .tabela-conj td { padding-left: 12px; padding-right: 12px; }
+.tabela-conj .chip { white-space: nowrap; }
+.orc-para { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; font-size: 12.5px; }
+.orc-para b { font: 600 12px var(--body); color: var(--ink-2); }
+td .orc-para { margin-top: 8px; gap: 4px 10px; }
+.orc-todos .who .para { font-size: 12.5px; color: var(--f-cm); font-weight: 500; }
+.conj-linha { display: grid; gap: 10px; border: 1px solid var(--line-soft); border-radius: 12px; padding: 12px 14px; background: var(--surface-2); }
+.conj-linha .campos { grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); }
