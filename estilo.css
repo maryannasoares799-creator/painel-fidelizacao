@@ -911,3 +911,9 @@ td .orc-para { margin-top: 8px; gap: 4px 10px; }
 .orc-todos .who .para { font-size: 12.5px; color: var(--f-cm); font-weight: 500; }
 .conj-linha { display: grid; gap: 10px; border: 1px solid var(--line-soft); border-radius: 12px; padding: 12px 14px; background: var(--surface-2); }
 .conj-linha .campos { grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); }
+/* Disparo 1, Disparo 2…: o número do disparo em cada cliente */
+.tag.num { background: var(--surface-2); color: var(--ink); font-weight: 600; }
+.tabela-forn td.data b, .tabela-conj td.data b { font-weight: 600; }
+.tabela-disp td:nth-child(2) { min-width: 130px; }
+.tabela-disp td.quebra small { white-space: normal; }
+.nums-disparo { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }

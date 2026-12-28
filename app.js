@@ -248,7 +248,7 @@ function abas() {
     + grupo(item(["fidelizacao", "inicio", "ti-refresh", "Reativação", state.disparos.length]) + sub("produto") + sub("necessidade")) + [
     ["institucional", "institucional", "ti-building", "Institucional", state.inst.length],
   ].map((x) => grupo(item(x))).join("")
-    + grupo(item(["fornecedor", "fornecedor", "ti-building-store", "Fornecedor", fornLinhas(fornCampanhas()).length]) + subCanal("coldmail", "ti-mail-forward", "Cold mail") + subCanal("coldzap", "ti-brand-whatsapp", "ColdZap"));
+    + grupo(item(["fornecedor", "fornecedor", "ti-building-store", "Fornecedor", nForns(fornLinhas())]) + subCanal("coldmail", "ti-mail-forward", "Cold mail") + subCanal("coldzap", "ti-brand-whatsapp", "ColdZap"));
 }
 /* Os disparos da Reativação ficam dentro da visão (Por produto ou Por segmento): o caminho passa por ela. */
 const crumbVisao = (d) => { const k = d && visaoDe(d); return k && VISOES[k] ? [`<button type="button" data-ir="visao:${k}">${VISOES[k].nome}</button>`] : []; };
@@ -1637,23 +1637,49 @@ const juntaE = (xs) => (xs.length > 1 ? xs.slice(0, -1).join(", ") + " e " + xs[
 const orcCliEmail = (k, d) => (state.podeEditar && state.orcOk ? (state.orcs || []).filter((o) => o.envio === d.id && (o.clientes || []).includes(k)).length : num(clientesDe(d).find((c) => cmK(c) === k)?.orcamentos) || 0);
 const orcCliZap = (k, z) => (state.czOk ? state.czLeads.filter((l) => l.disparo === z.id && l.orcamento && (l.orc_para || []).includes(k)).reduce((b, l) => b + nOrcLead(l), 0) : num(z.metricas?.por_cliente?.[k]) || 0);
 const orcDoCliente = (k, d, czs) => orcCliEmail(k, d) + czs.reduce((a, z) => a + orcCliZap(k, z), 0);
-/* Nas listas, cada cliente tem a linha dele: o disparo conjunto entra na linha de todos os que participaram, junto com os disparos
-   que o cliente já tinha. É só para mostrar: os totais do topo saem dos envios e contam o conjunto uma vez. */
-function porCliente(fs) {
-  if (!fs.some((f) => f.clientes.length)) return fs;
-  const g = new Map(fs.filter((f) => !f.clientes.length).map((f) => [f.k, f]));
-  fs.filter((f) => f.clientes.length).reverse().forEach((f) => f.clientes.forEach((c) => {
-    const a = g.get(c.k); const envios = [...(a?.envios || []), ...c.envios].sort((x, y) => (x.data_disparo || "").localeCompare(y.data_disparo || "")); const novo = !a || f.ultima >= a.ultima;
-    g.delete(c.k); g.set(c.k, { k: c.k, envios, empresa: a?.empresa || c.empresa, chave: c.chave, produto: (novo && c.produto) || a?.produto || "", solicitante: (novo && c.solicitante) || a?.solicitante || "", ultima: novo ? f.ultima : a.ultima, clientes: [],
-      programados: envios.filter((d) => cmSituacao(d).k === "programado"), semMetricas: envios.filter((d) => cmSituacao(d).k === "sem_metricas"), s: instSomar(envios.filter(cmEnviado)),
-      resp: (a?.resp || 0) + f.resp, orc: (a?.orc || 0) + c.envios.reduce((x, d) => x + orcCliEmail(c.k, d), 0), czs: [...(a?.czs || []), ...f.czs], partes: [...(a?.partes || (a ? [{ f: a, kc: "" }] : [])), { f, kc: c.k }] });
-  }));
-  return [...g.values()].sort((a, b) => (b.ultima || "").localeCompare(a.ultima || ""));
+/* ---------- Disparo 1, Disparo 2…: os disparos de cada cliente ----------
+   Nas listas, cada disparo do cliente é uma linha, com os números só dele. O número segue a data e é de cada cliente: o mesmo
+   disparo conjunto pode ser o 2º de um e o 1º de outro. As metades A e B de um teste são um disparo só. O número não muda com o
+   período escolhido. É só para mostrar: os totais do topo saem dos envios e contam o conjunto uma vez. */
+function disparosDoGrupo(f) {
+  const dia = (d) => Date.parse(d.data_disparo || "") || 0; const pares = paresAB(f.envios).filter(([a, b]) => Math.abs(dia(a) - dia(b)) <= 30 * 864e5);
+  return [...pares, ...f.envios.filter((d) => !pares.some((x) => x.includes(d))).map((d) => [d])];
 }
-/* Etiqueta da linha do cliente, com os parceiros no título. */
+function disparosPorCliente() {
+  const g = new Map();
+  cmFornecedores().forEach((f) => disparosDoGrupo(f).forEach((envios) => { const conj = f.clientes.length > 0; const czs = envios.flatMap((d) => listasDoEnvio(f, d)); const data = envios.map((d) => d.data_disparo).filter(Boolean).sort()[0] || "";
+    (conj ? f.clientes.filter((c) => envios.some((d) => c.envios.includes(d))).map((c) => c.k) : [f.k]).forEach((k) => { if (!g.has(k)) g.set(k, []); g.get(k).push({ f, kc: conj ? k : "", envios, czs, data }); }); }));
+  g.forEach((ls) => ls.sort((a, b) => (a.data || "9999").localeCompare(b.data || "9999")).forEach((x, i) => { x.n = i + 1; }));
+  return g;
+}
+/* O grupo só com os envios e as listas de um disparo. "so" guarda os envios, para o botão do retorno marcar só esse disparo. */
+const recorte = ({ f, envios, czs }) => ({ ...f, envios, czs, cz: czs[0] || null, so: envios.map((d) => d.id), ultima: envios.map((d) => d.data_disparo || "").sort().pop() || "",
+  programados: envios.filter((d) => cmSituacao(d).k === "programado"), semMetricas: envios.filter((d) => cmSituacao(d).k === "sem_metricas"), s: instSomar(envios.filter(cmEnviado)),
+  resp: envios.reduce((a, d) => a + (num(d.respostas) || 0), 0), orc: envios.reduce((a, d) => a + (num(d.orcamentos) || 0), 0), clientes: f.clientes.map((c) => ({ ...c, envios: c.envios.filter((d) => envios.includes(d)) })) });
+/* As linhas do período: o cliente com disparo mais recente vem primeiro, e os disparos dele ficam juntos, do 1º ao último. */
+function linhasDisparo(mes = "", soEmail = false) {
+  const noMes = (dt) => !mes || String(dt || "").startsWith(mes); const dz = (z) => String(z.data || "").slice(0, 10); const out = [];
+  disparosPorCliente().forEach((ls, k) => ls.forEach((x) => {
+    const envios = x.envios.filter((d) => noMes(d.data_disparo)); const czs = soEmail ? [] : x.czs.filter((z) => noMes(dz(z))); if (!envios.length && !czs.length) return;
+    const ref = x.envios[x.envios.length - 1]; const c = x.kc ? clientesDe(ref).find((y) => cmK(y) === k) || {} : ref;
+    out.push({ k, n: x.n, conj: !!x.kc, envios, czs, clientes: [], empresa: String(c.empresa || "").trim(), chave: semZero(c.chave), produto: c.produto || "", solicitante: c.solicitante || "",
+      ultima: [...envios.map((d) => d.data_disparo || ""), ...czs.map(dz)].sort().pop() || "", partes: [{ f: recorte(x), kc: x.kc }] });
+  }));
+  return ordenaLinhas(out);
+}
+function ordenaLinhas(ls) {
+  const rec = new Map(); const pos = new Map(); ls.forEach((l) => { if (!pos.has(l.k)) pos.set(l.k, pos.size); if (l.ultima > (rec.get(l.k) || "")) rec.set(l.k, l.ultima); });
+  return ls.sort((a, b) => (rec.get(b.k) || "").localeCompare(rec.get(a.k) || "") || pos.get(a.k) - pos.get(b.k) || a.n - b.n);
+}
+const nForns = (ls) => new Set(ls.map((l) => l.k)).size;
+/* Número do disparo no cliente; no conjunto, o de cada um (ex.: Alfa 2 · Beta 1). */
+const numDisparo = (g, k, d) => (g.get(k) || []).find((x) => x.envios.includes(d))?.n || "";
+const numsDisparo = (g, f, d) => { if (!f.clientes.length) return [`Disparo ${numDisparo(g, f.k, d)}`]; const n = nomesCurtos(f.clientes); return f.clientes.map((c, i) => `${n[i]}: Disparo ${numDisparo(g, c.k, d)}`); };
+const tagNum = (tx) => `<span class="tag num">${esc(tx)}</span>`;
+/* Etiqueta do disparo conjunto, com os parceiros no título. */
 const tagLinha = (x) => { const cj = (x.partes || []).filter((p) => p.kc); if (!cj.length) return ""; const nomes = [...new Set(cj.flatMap((p) => { const n = nomesCurtos(p.f.clientes); return p.f.clientes.map((c, i) => (c.k === p.kc ? "" : n[i])).filter(Boolean); }))];
-  return `<span class="tag conj" title="Teve disparo junto com ${esc(juntaE(nomes))}"><i class="ti ti-users" aria-hidden="true"></i>Conjunto</span>`; };
-const notaConj = (xs) => (xs.some((x) => x.partes) ? `<p class="note" style="margin-top:10px"><b>Conjunto:</b> disparo feito junto com outros clientes. Os leads e as respostas são do disparo inteiro e contam uma vez só no total; os orçamentos são os de cada cliente.</p>` : "");
+  return `<span class="tag conj" title="Disparo feito junto com ${esc(juntaE(nomes))}"><i class="ti ti-users" aria-hidden="true"></i>Conjunto</span>`; };
+const notaConj = (xs) => (xs.some((x) => x.conj) ? `<p class="note" style="margin-top:10px"><b>Conjunto:</b> um disparo só para mais de um cliente. Ele aparece na linha de cada um, com os leads e as respostas do disparo inteiro, e conta uma vez só no total; os orçamentos são os de cada cliente.</p>` : "");
 /* Retorno da linha: o que estiver sem resposta vem primeiro; senão, o do disparo mais recente. */
 function retornoLinha(x) {
   const rs = (x.partes || (x.f ? [{ f: x.f, kc: "" }] : [])).map((p) => ({ ...p, r: cmRetorno(p.f, p.kc) }));
@@ -1860,7 +1886,7 @@ const cmRetorno = (f, kc) => {
 /* Botão (operação) ou etiqueta (leitura) do retorno. Na caixa do fornecedor é só etiqueta, porque a caixa inteira já é um botão. */
 function cmRetornoHtml(f, botao, kc = "") {
   const r = cmRetorno(f, kc); if (r.k === "aguardando") return botao ? `<span class="note">Aguardando envio</span>` : "";
-  const pode = botao && state.podeEditar; const emp = esc((kc && f.clientes.find((c) => c.k === kc)?.empresa) || f.empresa || "este fornecedor"); const cli = kc ? ` data-retorno-cli="${esc(kc)}"` : "";
+  const pode = botao && state.podeEditar; const emp = esc((kc && f.clientes.find((c) => c.k === kc)?.empresa) || f.empresa || "este fornecedor"); const cli = (kc ? ` data-retorno-cli="${esc(kc)}"` : "") + (f.so ? ` data-retorno-so="${esc(f.so.join(","))}"` : "");
   if (r.k === "pendente") return pode
     ? `<button type="button" class="chip pendente sem-ponto" data-retorno="${esc(f.k)}"${cli} title="Clique quando responder ao solicitante (disparo feito e métricas)" aria-label="Marcar a solicitação de ${emp} como respondida"><i class="ti ti-circle-dashed" aria-hidden="true"></i>A responder</button>`
     : `<span class="chip pendente sem-ponto"><i class="ti ti-circle-dashed" aria-hidden="true"></i>A responder</span>`;
@@ -1870,9 +1896,10 @@ function cmRetornoHtml(f, botao, kc = "") {
     : `<span class="chip ok sem-ponto" title="Respondida em ${quando}"><i class="ti ti-circle-check" aria-hidden="true"></i>Respondida ${quando.slice(0, 5)}</span>`;
 }
 /* Marca (hoje) os envios feitos sem retorno, ou desmarca o último retorno. Muda na tela na hora e volta atrás se o banco recusar. */
-async function cmMarcarRetorno(k, marcar, kc = "") {
+async function cmMarcarRetorno(k, marcar, kc = "", so = "") {
   if (!state.podeEditar) return;
-  const f = cmFornecedores().find((x) => x.k === k); if (!f) return; const r = cmRetorno(f, kc); if (r.conj) return; let alvo, valor;
+  const f0 = cmFornecedores().find((x) => x.k === k); if (!f0) return; const ids = so ? so.split(",") : null; const f = ids ? recorte({ f: f0, envios: f0.envios.filter((d) => ids.includes(d.id)), czs: [] }) : f0;
+  const r = cmRetorno(f, kc); if (r.conj) return; let alvo, valor;
   if (marcar) { if (r.k !== "pendente") return; alvo = r.falta; valor = hojeLocal(); }
   else {
     if (r.k !== "ok") return;
@@ -1890,19 +1917,19 @@ async function cmMarcarRetorno(k, marcar, kc = "") {
     window.alert(msg);
   }
 }
-/* Fornecedor que ainda não teve nenhum envio: o resultado é 0. O traço fica para o envio que já saiu e está sem os números. */
+/* Disparo que ainda não saiu: o resultado é 0. O traço fica para o envio que já saiu e está sem os números. */
 const cmSemEnvio = (f) => f.envios.length > 0 && f.envios.every((d) => d.data_disparo > hojeLocal());
 const cmCardForn = (f) => { const sit = cmSitForn(f);
     return `<button type="button" class="card cm" data-ir="cmf:${esc(f.k)}">
       <div class="top"><div><div class="nome">${esc(f.empresa || "Sem nome")}</div><div class="sub">${esc(f.chave || "sem ID")}${f.produto ? " · " + esc(f.produto) : ""}</div></div><span class="ico-frente" aria-hidden="true"><i class="ti ti-mail-forward"></i></span></div>
-      <div style="display:flex;flex-wrap:wrap;gap:6px">${tagLinha(f)}${sit.chip}${f.partes ? `<span class="chip neutro sem-ponto">${f.envios.length} envio(s)</span>` : f.envios.length > 1 ? `<span class="chip neutro sem-ponto">${f.envios.length} envios (${f.envios.map((d) => d.base_ab === "A" || d.base_ab === "B" ? d.base_ab : "inteira").join(" e ")})</span>` : `<span class="chip neutro sem-ponto">${baseNome(f.envios[0])}</span>`}</div>
+      <div style="display:flex;flex-wrap:wrap;gap:6px">${tagNum(`Disparo ${f.n}`)}${tagLinha(f)}${sit.chip}<span class="chip neutro sem-ponto">${f.envios.length > 1 ? "Bases A e B" : baseNome(f.envios[0])}</span></div>
       <div class="stats"><div class="stat"><b>${f.s.limpa || f.envios.reduce((a, d) => a + (num(d.base_limpa) || 0), 0)}</b><span>base limpa</span></div><div class="stat"><b>${f.s.entregues || cmSemEnvio(f) ? br(pct(f.s.abertos, f.s.entregues)) + "%" : "—"}</b><span>lido</span></div><div class="stat"><b>${cmSemEnvio(f) || f.envios.some((d) => num(d.respostas) != null) ? f.resp : "—"}/${cmSemEnvio(f) || f.envios.some((d) => num(d.orcamentos) != null) ? f.orc : "—"}</b><span>respostas/orç.</span></div></div>
       <span class="go">Abrir fornecedor <i class="ti ti-arrow-right" aria-hidden="true"></i></span></button>`; };
-/* Modo lista: uma tabela com tudo, uma linha por fornecedor. Quem teve envios A e B aparece somado; cada envio fica na ficha.
+/* Modo lista: uma linha por disparo de cada fornecedor. O teste A/B aparece somado; cada metade fica na ficha.
    A situação é curta porque a data já está na primeira coluna. */
 const CM_CURTO = { ok: ["ok", "Enviado"], sem_metricas: ["neutro", "Sem números"], programado: ["info", "Programado"], hoje: ["info", "Disparo hoje"], sem_data: ["neutro", "Sem data"] };
-/* Base de cada envio do fornecedor: inteira, metade A, metade B (ou A e B, quando foram dois envios). */
-const cmBases = (f) => { const bs = f.envios.map((d) => (d.base_ab === "A" || d.base_ab === "B" ? d.base_ab : "Inteira")); return (f.partes ? [...new Set(bs)] : bs).map((b) => `<span class="tag ab">${b}</span>`).join(" "); };
+/* Base do disparo: inteira, metade A, metade B (ou A e B, no teste). */
+const cmBases = (f) => { const bs = f.envios.map((d) => (d.base_ab === "A" || d.base_ab === "B" ? d.base_ab : "Inteira")); return bs.map((b) => `<span class="tag ab">${b}</span>`).join(" "); };
 const chipCmCurto = (k) => { const [c, t] = CM_CURTO[k] || ["neutro", k]; return `<span class="chip ${c}">${t}</span>`; };
 function cmTabelaForn(forn) {
   const linha = (f) => { const sit = cmSitForn(f); const zero = cmSemEnvio(f); const tem = zero || f.s.env > 0; const tr = (v) => (tem ? v : "—");
@@ -1910,13 +1937,13 @@ function cmTabelaForn(forn) {
     const quando = datas.length > 1 ? juntaE(datas.map((x) => fmtData(x).slice(0, 5))) : datas.length ? fmtData(datas[0]) : "Sem data";
     const limpa = f.envios.reduce((a, d) => a + (num(d.base_limpa) || 0), 0);
     return `<tr class="clicavel" data-ir="cmf:${esc(f.k)}">
-      <td class="data">${quando}${f.envios.length > 1 ? `<small>${f.envios.length} envios</small>` : ""}</td>
+      <td class="data"><b>Disparo ${f.n}</b><small>${quando}</small></td>
       <td><div class="who"><button type="button" class="linkbtn forn" data-ir="cmf:${esc(f.k)}">${esc(f.empresa || "Sem nome")}</button>${tagLinha(f)}<small title="${esc(f.produto || "")}">${esc(f.chave || "sem ID")}${f.produto ? " · " + esc(f.produto) : ""}</small></div></td>
       <td class="base">${cmBases(f)}</td>
       <td>${chipCmCurto(sit.k)}</td>
       <td class="num">${limpa || "—"}</td><td class="num">${tr(f.s.entregues)}</td><td class="num">${tr(br(pct(f.s.abertos, f.s.entregues)) + "%")}</td><td class="num">${tr(f.s.cliques)}</td>
       <td class="num">${zero || f.envios.some((d) => num(d.respostas) != null) ? f.resp : "—"}</td><td class="num">${zero || f.envios.some((d) => num(d.orcamentos) != null) ? f.orc : "—"}</td></tr>`; };
-  return `<div class="tbl-wrap"><table class="tabela-forn"><thead><tr><th>Disparo em</th><th>Fornecedor</th><th>Base</th><th>Situação</th><th class="num">Base limpa</th><th class="num">Entregues</th><th class="num">% lido</th><th class="num">Cliques</th><th class="num">Respostas</th><th class="num">Orçamentos</th></tr></thead>
+  return `<div class="tbl-wrap"><table class="tabela-forn"><thead><tr><th>Disparo</th><th>Fornecedor</th><th>Base</th><th>Situação</th><th class="num">Base limpa</th><th class="num">Entregues</th><th class="num">% lido</th><th class="num">Cliques</th><th class="num">Respostas</th><th class="num">Orçamentos</th></tr></thead>
     <tbody>${forn.map(linha).join("")}</tbody></table></div>`;
 }
 /* Busca do Cold mail: fornecedor, ID do cliente, produto, solicitante, assunto ou data, sem diferença de acento ou maiúscula.
@@ -1924,17 +1951,14 @@ function cmTabelaForn(forn) {
 const semAcento = (t) => String(t ?? "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().trim();
 const bateBusca = (q, vals) => { const x = semAcento(q); return !x || vals.some((v) => semAcento(v).includes(x)); };
 const barraBusca = (id, valor, ph, contagem) => `<div class="busca-barra"><label class="busca-campo" for="${id}"><i class="ti ti-search" aria-hidden="true"></i><input type="search" id="${id}" value="${esc(valor)}" placeholder="${ph}" aria-label="${ph}" autocomplete="off"></label><span class="note" id="${id}Cont" role="status">${contagem}</span></div>`;
-const cmBate = (d) => bateBusca(state.cmBusca, [d.empresa, String(d.chave || "").replace(/\.0$/, ""), d.produto, d.solicitante, d.assunto, fmtData(d.data_disparo)]);
-/* Com um mês escolhido, a lista mostra só os envios com disparo naquele mês (um fornecedor com A e B em meses diferentes aparece
-   só com o envio do mês). "Todos os meses" mostra todos. */
+/* Com um mês escolhido, a lista mostra só os envios com disparo naquele mês. "Todos os meses" mostra todos. */
 function cmFiltrados() {
-  const mes = state.cmMes; const todos = porCliente(cmFornecedores(mes ? state.cm.filter((d) => String(d.data_disparo || "").startsWith(mes)) : state.cm));
-  /* Do disparo conjunto, a busca olha o assunto e a data; nome, ID e produto são os do cliente da linha. */
-  const bate = (f) => (f.partes ? bateBusca(state.cmBusca, [f.empresa, f.chave, f.produto, f.solicitante]) || f.partes.some((p) => p.f.envios.some(p.kc ? (d) => bateBusca(state.cmBusca, [d.assunto, fmtData(d.data_disparo)]) : cmBate)) : f.envios.some(cmBate));
-  return { todos, forn: todos.filter(bate) };
+  const todos = linhasDisparo(state.cmMes, true).map((l) => ({ ...l, ...(({ programados, semMetricas, s }) => ({ programados, semMetricas, s }))(recorte({ f: l.partes[0].f, envios: l.envios, czs: [] })),
+    resp: l.envios.reduce((a, d) => a + (num(d.respostas) || 0), 0), orc: l.envios.reduce((a, d) => a + (l.conj ? orcCliEmail(l.k, d) : num(d.orcamentos) || 0), 0) }));
+  return { todos, forn: todos.filter((l) => bateBusca(state.cmBusca, [l.empresa, l.chave, l.produto, l.solicitante, `disparo ${l.n}`, ...l.envios.flatMap((d) => [d.assunto, fmtData(d.data_disparo)])])) };
 }
 const cmContagem = ({ todos, forn }) => { const noMes = state.cmMes ? ` em ${nomeMes(state.cmMes).toLowerCase()}` : "";
-  return state.cmBusca.trim() ? `${forn.length} de ${todos.length} fornecedor(es)${noMes}` : `${todos.length} fornecedor(es)${noMes} · mais recentes primeiro`; };
+  return `${state.cmBusca.trim() ? `${nForns(forn)} de ${nForns(todos)}` : nForns(todos)} fornecedor(es)${noMes} · uma linha por disparo`; };
 /* Filtro rápido das solicitações sem retorno. Conta sobre o período escolhido. */
 function cmRetornoFiltro({ todos }) {
   const n = todos.filter((x) => retornoLinha(x).r.k === "pendente").length; const on = state.cmRetorno === "pendente";
@@ -1975,28 +1999,25 @@ function fornNums(c) {
     produto: c.f ? c.f.produto : cz?.produto || "", ultima: [...datas, ...dzs].filter(Boolean).sort().pop() || "",
     leads: e.limpa + (z ? z.total : 0), resp: e.resp + (z ? z.resp : 0), orc: e.orc + (z ? z.orc : 0), ir: c.f ? `cmf:${c.f.k}` : `czd:${cz.id}` };
 }
-/* A lista: uma linha por cliente. O disparo conjunto entra na linha de cada um, com os leads e as respostas do disparo inteiro e só
-   os orçamentos daquele cliente. Os totais do topo (fornKpis) somam as campanhas, então o conjunto conta uma vez. */
-function fornLinhas(cs) {
-  if (!cs.some((c) => c.clientes.length)) return cs;
-  const g = new Map(cs.filter((c) => !c.clientes.length).map((c) => [c.k, c])); const une = (a, b) => [...new Set([...(a || []), ...b])].sort();
-  cs.filter((c) => c.clientes.length).reverse().forEach((c) => c.clientes.forEach((cl) => {
-    const a = g.get(cl.k); const novo = !a || c.ultima >= a.ultima; const az = a?.z;
-    const e = { limpa: (a?.e.limpa || 0) + c.e.limpa, entregues: (a?.e.entregues || 0) + c.e.entregues, resp: (a?.e.resp || 0) + c.e.resp, orc: (a?.e.orc || 0) + c.envios.reduce((x, d) => x + orcCliEmail(cl.k, d), 0) };
-    const z = c.z || az ? { total: (az?.total || 0) + (c.z?.total || 0), enviados: (az?.enviados || 0) + (c.z?.enviados || 0), resp: (az?.resp || 0) + (c.z?.resp || 0), orc: (az?.orc || 0) + c.czs.reduce((x, l) => x + orcCliZap(cl.k, l), 0) } : null;
-    g.delete(cl.k); g.set(cl.k, { k: cl.k, f: a?.f || null, envios: [...(a?.envios || []), ...c.envios], czs: [...(a?.czs || []), ...c.czs], e, z, datas: une(a?.datas, c.datas), dzs: une(a?.dzs, c.dzs), clientes: [],
-      empresa: a?.empresa || cl.empresa, chave: cl.chave, produto: (novo && cl.produto) || a?.produto || "", solicitante: cl.solicitante || "", ultima: novo ? c.ultima : a.ultima,
-      leads: e.limpa + (z ? z.total : 0), resp: e.resp + (z ? z.resp : 0), orc: e.orc + (z ? z.orc : 0), ir: `cmf:${cl.k}`, partes: [...(a?.partes || (a?.f ? [{ f: a.f, kc: "" }] : [])), { f: c.f, kc: cl.k }] });
-  }));
-  return [...g.values()].sort((a, b) => (b.ultima || "").localeCompare(a.ultima || ""));
+/* A lista: uma linha por disparo de cada cliente, com os dois canais. O disparo conjunto entra na linha de cada um, com os leads e
+   as respostas do disparo inteiro e só os orçamentos daquele cliente. Os totais do topo (fornKpis) somam as campanhas, então o
+   conjunto conta uma vez. Lista do ColdZap sem cold mail também é um disparo. */
+function fornLinhas(mes = "") {
+  const ls = linhasDisparo(mes).map((l) => { const c = fornNums({ k: l.k, f: l.partes[0].f, envios: l.envios, czs: l.czs }); let { e, z } = c;
+    if (l.conj) { e = { ...e, orc: l.envios.reduce((a, d) => a + orcCliEmail(l.k, d), 0) }; if (z) z = { ...z, orc: l.czs.reduce((a, x) => a + orcCliZap(l.k, x), 0) }; }
+    return { ...c, ...l, e, z, orc: e.orc + (z ? z.orc : 0), ir: `cmf:${l.k}` }; });
+  const ks = new Set(state.cm.map(cmK)); const soltas = new Map(); const dz = (z) => String(z.data || "").slice(0, 10);
+  state.cz.filter((z) => !ks.has(normChave(z.chave))).sort((a, b) => (dz(a) || "9999").localeCompare(dz(b) || "9999")).forEach((z) => { const k = normChave(z.chave) || "cz:" + z.id; const n = (soltas.get(k) || 0) + 1; soltas.set(k, n);
+    if (!mes || dz(z).startsWith(mes)) ls.push({ ...fornNums({ k, f: null, envios: [], czs: [z] }), n }); });
+  return ordenaLinhas(ls);
 }
 /* Número com a divisão por canal embaixo (só quando há os dois canais). */
 const fornDiv = (tot, e, z) => `<b>${tot}</b>${z != null ? `<small>${e} e-mail · ${z} WhatsApp</small>` : ""}`;
-function fornKpis(cs) {
-  const sum = (fn) => cs.reduce((a, c) => a + fn(c), 0); const linhas = fornLinhas(cs); const dois = linhas.filter((c) => c.envios.length && c.z).length;
+function fornKpis(cs, mes = "") {
+  const sum = (fn) => cs.reduce((a, c) => a + fn(c), 0); const linhas = cs.length > 1 ? fornLinhas(mes) : []; const dois = nForns(linhas.filter((c) => c.envios.length && c.z));
   const eL = sum((c) => c.e.limpa), zL = sum((c) => (c.z ? c.z.total : 0)), eR = sum((c) => c.e.resp), zR = sum((c) => (c.z ? c.z.resp : 0)), eO = sum((c) => c.e.orc), zO = sum((c) => (c.z ? c.z.orc : 0));
   return kpiGrid([
-    ...(cs.length > 1 ? [["Fornecedores", linhas.length, `${dois} com e-mail e WhatsApp`, false, "ti-building-store"]] : []),
+    ...(cs.length > 1 ? [["Fornecedores", nForns(linhas), `${dois} com e-mail e WhatsApp`, false, "ti-building-store"]] : []),
     ["Leads nos dois canais", eL + zL, `${eL} pelo e-mail · ${zL} pelo WhatsApp`, false, "ti-users-group"],
     ["Respostas", eR + zR, `${eR} pelo e-mail · ${zR} pelo WhatsApp`, false, "ti-message-circle"],
     ["Orçamentos", eO + zO, `${eO} pelo e-mail · ${zO} pelo WhatsApp`, true, "ti-file-invoice"],
@@ -2006,39 +2027,39 @@ function fornKpis(cs) {
 const fornCanais = (c) => `${c.envios.length ? `<span class="tag email">E-mail</span>` : ""}${c.z ? ` <span class="tag whatsapp">WhatsApp</span>` : ""}`;
 const fornQuando = (c) => { const em = c.datas.length > 1 ? juntaE(c.datas.map((x) => fmtData(x).slice(0, 5))) : c.datas.length ? fmtData(c.datas[0]) : "";
   const zap = juntaE(c.dzs.map((x) => fmtData(x).slice(0, 5)));
-  return `${em || (c.dzs.length ? fmtData(c.dzs[0]) : "Sem data")}${em && zap ? `<small>WhatsApp ${zap}</small>` : ""}`; };
+  return `${em || (c.dzs.length ? fmtData(c.dzs[0]) : "Sem data")}${em && zap && c.dzs.join() !== c.datas.join() ? `<br>WhatsApp ${zap}` : ""}`; };
 function fornTabela(cs) {
   const linha = (c) => `<tr class="clicavel" data-ir="${esc(c.ir)}">
-      <td class="data">${fornQuando(c)}</td>
+      <td class="data"><b>Disparo ${c.n}</b><small>${fornQuando(c)}</small></td>
       <td><div class="who"><button type="button" class="linkbtn forn" data-ir="${esc(c.ir)}">${esc(c.empresa || "Sem nome")}</button>${tagLinha(c)}<small title="${esc(c.produto || "")}">${esc(c.chave || "sem ID")}${c.produto ? " · " + esc(c.produto) : ""}</small></div></td>
       <td class="base">${fornCanais(c)}</td>
       <td class="retorno">${retornoLinhaHtml(c, true)}</td>
       <td class="num div">${fornDiv(c.leads, c.e.limpa, c.envios.length && c.z ? c.z.total : null)}</td>
       <td class="num div">${fornDiv(c.resp, c.e.resp, c.envios.length && c.z ? c.z.resp : null)}</td>
       <td class="num div">${fornDiv(c.orc, c.e.orc, c.envios.length && c.z ? c.z.orc : null)}</td></tr>`;
-  return `<div class="tbl-wrap"><table class="tabela-forn tabela-camp"><thead><tr><th>Disparo em</th><th>Fornecedor</th><th>Canais</th><th>Retorno</th><th class="num">Leads</th><th class="num">Respostas</th><th class="num">Orçamentos</th></tr></thead>
+  return `<div class="tbl-wrap"><table class="tabela-forn tabela-camp"><thead><tr><th>Disparo</th><th>Fornecedor</th><th>Canais</th><th>Retorno</th><th class="num">Leads</th><th class="num">Respostas</th><th class="num">Orçamentos</th></tr></thead>
     <tbody>${cs.map(linha).join("")}</tbody></table></div>`;
 }
 const fornCard = (c) => `<button type="button" class="card cm" data-ir="${esc(c.ir)}">
     <div class="top"><div><div class="nome">${esc(c.empresa || "Sem nome")}</div><div class="sub">${esc(c.chave || "sem ID")}${c.produto ? " · " + esc(c.produto) : ""}</div></div><span class="ico-frente" aria-hidden="true"><i class="ti ti-building-store"></i></span></div>
-    <div style="display:flex;flex-wrap:wrap;gap:6px">${tagLinha(c)}${fornCanais(c)}${retornoLinhaHtml(c, false)}</div>
+    <div style="display:flex;flex-wrap:wrap;gap:6px">${tagNum(`Disparo ${c.n}`)}${tagLinha(c)}${fornCanais(c)}${retornoLinhaHtml(c, false)}</div>
     <div class="stats"><div class="stat"><b>${c.leads}</b><span>leads</span></div><div class="stat"><b>${c.resp}</b><span>respostas</span></div><div class="stat"><b>${c.orc}</b><span>orçamentos${c.envios.length && c.z ? ` (${c.e.orc} e-mail · ${c.z.orc} WhatsApp)` : ""}</span></div></div>
     <span class="go">Abrir fornecedor <i class="ti ti-arrow-right" aria-hidden="true"></i></span></button>`;
-const fornBate = (c) => bateBusca(state.fornBusca, [c.empresa, c.chave, c.produto, c.f?.solicitante || c.solicitante, ...c.datas.map(fmtData), ...c.dzs.map(fmtData)]);
+const fornBate = (c) => bateBusca(state.fornBusca, [c.empresa, c.chave, c.produto, c.solicitante, `disparo ${c.n}`, ...c.datas.map(fmtData), ...c.dzs.map(fmtData)]);
 function fornFiltrados() {
-  const todos = fornLinhas(fornCampanhas(state.fornMes));
+  const todos = fornLinhas(state.fornMes);
   /* o filtro do retorno usa cmRetornoFiltro, que conta pelos fornecedores do Cold mail */
   return { todos, forn: todos.filter((c) => fornBate(c) && (!state.cmRetorno || retornoLinha(c)?.r.k === "pendente") && (!state.fornDois || fornTemDois(c))) };
 }
 /* Filtro rápido: só os disparos que foram pelos dois canais (e-mail e WhatsApp). Conta sobre o período escolhido. */
 const fornTemDois = (c) => !!(c.envios.length && c.z);
 function fornDoisFiltro({ todos }) {
-  const n = todos.filter(fornTemDois).length; const on = state.fornDois;
+  const n = nForns(todos.filter(fornTemDois)); const on = state.fornDois;
   if (!n && !on) return "";
   return `<button type="button" class="filtro-retorno filtro-dois${on ? " on" : ""}" data-forn-dois aria-pressed="${on}" title="${on ? "Mostrar todos os fornecedores" : "Mostrar só os disparos com e-mail e WhatsApp"}"><i class="ti ti-arrows-join" aria-hidden="true"></i>${n} com os dois canais${on ? `<i class="ti ti-x" aria-hidden="true"></i>` : ""}</button>`;
 }
 const fornContagem = ({ todos, forn }) => { const noMes = state.fornMes ? ` em ${nomeMes(state.fornMes).toLowerCase()}` : "";
-  return state.fornBusca.trim() || state.cmRetorno || state.fornDois ? `${forn.length} de ${todos.length} fornecedor(es)${noMes}` : `${todos.length} fornecedor(es)${noMes} · mais recentes primeiro`; };
+  return `${state.fornBusca.trim() || state.cmRetorno || state.fornDois ? `${nForns(forn)} de ${nForns(todos)}` : nForns(todos)} fornecedor(es)${noMes} · uma linha por disparo`; };
 function fornListaHtml({ todos, forn }) {
   if (state.fornDois && !state.cmRetorno && todos.length && !forn.length && !state.fornBusca.trim()) return vazio("ti-arrows-join", "Nenhum disparo com os dois canais.", state.fornMes ? "Nenhum fornecedor teve e-mail e WhatsApp neste período." : "Nenhum fornecedor tem lista no ColdZap ainda.");
   if (state.cmRetorno && todos.length && !forn.length && !state.fornBusca.trim()) return vazio("ti-circle-check", "Nenhuma solicitação a responder.", "Todos os disparos já feitos tiveram retorno ao solicitante.");
@@ -2054,7 +2075,7 @@ function renderFornLista() {
   const df = $("fornDoisFiltro"); if (df) df.innerHTML = fornDoisFiltro(fl);
 }
 function telaFornecedor() {
-  cab("Fornecedor", "Cartas com o produto de um fornecedor, a pedido do solicitante. Cada fornecedor reúne o disparo nos dois canais: o e-mail (Cold mail) e o WhatsApp (ColdZap). Aqui as respostas e os orçamentos somam; as taxas de cada canal ficam nas páginas deles.");
+  cab("Fornecedor", "Cartas com o produto de um fornecedor, a pedido do solicitante. Cada linha da lista é um disparo do fornecedor (Disparo 1, Disparo 2…), com os dois canais: o e-mail (Cold mail) e o WhatsApp (ColdZap). Aqui as respostas e os orçamentos somam; as taxas de cada canal ficam nas páginas deles.");
   if (!state.carregado.inst || !state.carregado.cz) return carregando();
   const mes = state.fornMes; const cs = fornCampanhas(mes);
   const meses = mesesDe([...state.cm.map((d) => d.data_disparo), ...state.cz.map((z) => z.data)]);
@@ -2062,14 +2083,14 @@ function telaFornecedor() {
   return `<div class="pilha">
     <div class="acoes"><button type="button" class="btn secundario" data-ir="coldmail"><i class="ti ti-mail-forward" aria-hidden="true"></i>Cold mail</button><button type="button" class="btn secundario" data-ir="coldzap"><i class="ti ti-brand-whatsapp" aria-hidden="true"></i>ColdZap</button>${state.podeEditar ? `<button type="button" class="btn" data-ir="cm-novo"><i class="ti ti-plus" aria-hidden="true"></i>Novo cold mail</button>` : ""}</div>
     ${periodoSel("fornMes", mes, meses, "Mostra só os disparos com data no mês escolhido. Um fornecedor com o e-mail num mês e o WhatsApp em outro aparece nos dois meses, cada vez com o canal daquele mês.")}
-    ${secao("h-fnt", "ti-chart-bar", "Resultado dos disparos", `${mes ? nomeMes(mes) + " · " : ""}E-mail e WhatsApp juntos`, fornKpis(cs))}
+    ${secao("h-fnt", "ti-chart-bar", "Resultado dos disparos", `${mes ? nomeMes(mes) + " · " : ""}E-mail e WhatsApp juntos`, fornKpis(cs, mes))}
     ${secao("h-fnl", "ti-building-store", "Fornecedores", "", cs.length || mes ? `<div class="busca-barra"><label class="busca-campo" for="fornBusca"><i class="ti ti-search" aria-hidden="true"></i><input type="search" id="fornBusca" value="${esc(state.fornBusca)}" placeholder="Buscar por fornecedor, ID do cliente ou produto" aria-label="Buscar fornecedor" autocomplete="off"></label><span id="fornDoisFiltro">${fornDoisFiltro(fl)}</span><span id="cmRetornoFiltro">${cmRetornoFiltro({ todos: fl.todos.filter((x) => x.f || x.partes) })}</span><span class="note" id="fornContagem" role="status">${fornContagem(fl)}</span></div><div id="fornLista">${fornListaHtml(fl)}</div>`
       : vazio("ti-building-store", "Nenhum disparo de fornecedor ainda.", state.podeEditar ? "Use “Novo cold mail” para lançar o primeiro." : ""), cs.length ? seletorVista() : "")}
   </div>`;
 }
 
 function telaColdmail() {
-  cab("Cold mail", "Cartas personalizadas por fornecedor, enviadas pelo BillionMail. Cada fornecedor reúne os envios da campanha (base inteira ou metades A e B); a parte da base que vai pelo WhatsApp fica no ColdZap.");
+  cab("Cold mail", "Cartas personalizadas por fornecedor, enviadas pelo BillionMail. Cada linha da lista é um disparo do fornecedor (Disparo 1, Disparo 2…); a parte da base que vai pelo WhatsApp fica no ColdZap.");
   if (!state.carregado.inst) return carregando();
   const forn = cmFornecedores();
   /* Período: os números e o funil mostram só os envios com disparo no mês escolhido (vazio = todos os meses). */
@@ -2097,22 +2118,24 @@ function telaColdmail() {
   </div>`;
 }
 
-/* Disparos conjuntos de um cliente, na página dele: a data, com quem foi, os números do disparo e o que veio para ele. */
-function conjTabela(k, gs) {
-  const linhas = gs.flatMap((g) => g.clientes.find((c) => c.k === k).envios.map((d) => ({ g, d }))).sort((a, b) => (b.d.data_disparo || "").localeCompare(a.d.data_disparo || ""));
-  return `<div class="tbl-wrap"><table class="tabela-conj"><thead><tr><th>Disparo em</th><th>Junto com</th><th>Assunto e classificação</th><th class="num">Leads</th><th class="num">Respostas</th><th class="num">Orçamentos</th><th>Retorno</th></tr></thead><tbody>${linhas.map(({ g, d }) => {
-    const czs = listasDoEnvio(g, d); const w = czs.length ? czSomar(czs.map(czMetricas)) : null; const outros = clientesDe(d).filter((c) => cmK(c) !== k); const em = retornoDe(d, k);
-    return `<tr class="clicavel" data-ir="cmf:${esc(g.k)}"><td class="data">${d.data_disparo ? fmtData(d.data_disparo) : "Sem data"}</td>
-      <td><button type="button" class="linkbtn forn" data-ir="cmf:${esc(g.k)}">${esc(juntaE(nomesCurtos(clientesDe(d)).filter((_, i) => cmK(clientesDe(d)[i]) !== k)))}</button><small>${outros.map((c) => esc(semZero(c.chave))).join(" e ")}</small></td>
-      <td>${esc(d.assunto || "—")}${arvTrilha(d) ? `<small>${esc(arvTrilha(d))}</small>` : ""}</td>
-      <td class="num div">${fornDiv((num(d.base_limpa) || 0) + (w ? w.total : 0), num(d.base_limpa) || 0, w ? w.total : null)}</td>
-      <td class="num div">${cmEnviado(d) ? fornDiv((num(d.respostas) || 0) + (w ? w.respostas : 0), num(d.respostas) || 0, w ? w.respostas : null) : "—"}</td>
-      <td class="num"><b>${cmEnviado(d) ? orcDoCliente(k, d, czs) : "—"}</b></td>
-      <td>${!cmEnviado(d) ? `<span class="note">Aguardando envio</span>` : em ? `<span class="chip ok sem-ponto"><i class="ti ti-circle-check" aria-hidden="true"></i>Respondida ${fmtData(em).slice(0, 5)}</span>` : cmRetornoHtml(g, true, k)}</td></tr>`; }).join("")}</tbody></table></div>
-    <p class="note" style="margin-top:10px">Os leads e as respostas são do disparo inteiro e contam uma vez só no painel. A coluna Orçamentos traz só os que foram para este cliente.</p>
-    <div class="acoes" style="margin-top:12px">${gs.map((g) => `<button type="button" class="btn secundario" data-ir="cmf:${esc(g.k)}"><i class="ti ti-users" aria-hidden="true"></i>Abrir o disparo ${esc(g.empresa)}</button>`).join("")}<span class="note">Carta, números de cada envio e registro dos orçamentos.</span></div>`;
+/* Os disparos de um cliente, na página dele: os que foram só dele e os conjuntos, numerados, cada um com os seus números. */
+function disparosTabela(k, ds) {
+  const linhas = ds.map((x) => { const { f, kc, envios, czs, n } = x; const w = czs.length ? czSomar(czs.map(czMetricas)) : null; const s = instSomar(envios.filter(cmEnviado)); const saiu = envios.some(cmEnviado); const tem = !saiu || s.env > 0;
+    const soma = (c) => envios.reduce((a, d) => a + (num(d[c]) || 0), 0); const datas = [...new Set(envios.map((d) => d.data_disparo).filter(Boolean))].sort(); const ab = envios.length > 1;
+    const orc = kc ? envios.reduce((a, d) => a + orcCliEmail(k, d), 0) + czs.reduce((a, z) => a + orcCliZap(k, z), 0) : soma("orcamentos") + (w ? w.orcamentos : 0);
+    const nomes = kc ? nomesCurtos(f.clientes).filter((_, i) => f.clientes[i].k !== k) : [];
+    return `<tr${kc ? ` class="clicavel" data-ir="cmf:${esc(f.k)}"` : ""}><td class="data"><b>Disparo ${n}</b><small>${datas.length > 1 ? juntaE(datas.map((d) => fmtData(d).slice(0, 5))) : datas.length ? fmtData(datas[0]) : "Sem data"}</small></td>
+      <td>${kc ? `<button type="button" class="linkbtn forn" data-ir="cmf:${esc(f.k)}">Junto com ${esc(juntaE(nomes))}</button>` : `<button type="button" class="linkbtn forn" data-rolar="env-${esc(envios[0].id)}">Só esta empresa</button>`}</td>
+      <td>${envios.map((d) => `${ab ? `${esc(d.base_ab)}: ` : ""}${esc(d.assunto || "—")}`).join("<br>")}${arvTrilha(envios[0]) ? `<small>${esc(arvTrilha(envios[0]))}</small>` : ""}</td>
+      <td class="num div">${fornDiv(soma("base_limpa") + (w ? w.total : 0), soma("base_limpa"), w ? w.total : null)}</td>
+      <td class="num">${tem ? s.entregues : "—"}</td><td class="num">${tem ? br(pct(s.abertos, s.entregues)) + "%" : "—"}</td>
+      <td class="num div quebra">${fornDiv(soma("respostas") + (w ? w.respostas : 0), soma("respostas"), w ? w.respostas : null)}</td>
+      <td class="num"><b>${orc}</b></td>
+      <td>${cmRetornoHtml(recorte(x), true, kc)}</td></tr>`; });
+  return `<div class="tbl-wrap"><table class="tabela-conj tabela-disp"><thead><tr><th>Disparo</th><th>Para quem</th><th>Assunto e classificação</th><th class="num">Leads</th><th class="num">Entregues</th><th class="num">% lido</th><th class="num">Respostas</th><th class="num">Orçamentos</th><th>Retorno</th></tr></thead><tbody>${linhas.join("")}</tbody></table></div>
+    ${ds.some((x) => x.kc) ? `<p class="note" style="margin-top:10px">No disparo feito junto com outras empresas, os leads e as respostas são do disparo inteiro e contam uma vez só no painel. A coluna Orçamentos traz só os que foram para esta empresa.</p>` : ""}`;
 }
-const conjSecao = (k, gs) => secao("h-cmj", "ti-users", "Disparos conjuntos", `${gs.reduce((a, g) => a + g.clientes.find((c) => c.k === k).envios.length, 0)} disparo(s) com outros clientes`, conjTabela(k, gs));
+const disparosSecao = (k) => { const ds = disparosPorCliente().get(k) || []; return secao("h-cmj", "ti-list-numbers", "Disparos desta empresa", `${ds.length} disparo(s), do primeiro ao mais recente`, disparosTabela(k, ds)); };
 /* Cliente que só tem disparo conjunto (nenhum envio só dele). */
 function telaCmCliente(k, gs) {
   const c = gs[0].clientes.find((x) => x.k === k); /* gs vem do mais recente para o mais antigo */ cab(c.empresa, c.produto || "");
@@ -2120,7 +2143,7 @@ function telaCmCliente(k, gs) {
       <div><dt>Fornecedor</dt><dd>${esc(c.empresa)}</dd></div><div><dt>ID do cliente</dt><dd>${esc(c.chave || "—")}</dd></div>
       <div><dt>Solicitante</dt><dd>${esc(c.solicitante || "—")}</dd></div><div><dt>Retorno ao solicitante</dt><dd>${retornoLinhaHtml({ partes: gs.map((g) => ({ f: g, kc: k })) }, true)}</dd></div><div><dt>Solicitado em</dt><dd>${c.data_solicitacao ? fmtData(c.data_solicitacao) : "—"}</dd></div>
       <div class="largo"><dt>Produto</dt><dd>${esc(c.produto || "—")}</dd></div></dl>
-    ${conjSecao(k, gs)}
+    ${disparosSecao(k)}
     <div class="analise-nota"><i class="ti ti-info-circle" aria-hidden="true"></i><span>Este cliente ainda não teve disparo só dele. Um cold mail novo com o ID ${esc(c.chave || "dele")} entra nesta página.</span></div></div>`;
 }
 /* Quem está no disparo conjunto: a solicitação, o retorno e os orçamentos de cada cliente. */
@@ -2140,10 +2163,11 @@ function telaCmFornecedor(k) {
   if (!f) { cab("Cold mail", ""); return state.carregado.inst ? vazio("ti-list-search", "Este fornecedor não está no cold mail.", `<button type="button" class="linkbtn" data-ir="coldmail">Voltar para o Cold mail</button>`) : carregando(); }
   const conj = f.clientes.length > 0;
   cab(f.empresa || "Fornecedor", conj ? `Disparo conjunto para ${f.clientes.length} clientes${f.produto ? ": " + f.produto : ""}` : f.produto || "");
-  const tot = cmTotais(f.envios); const ref = f.envios[f.envios.length - 1];
+  const tot = cmTotais(f.envios); const ref = f.envios[f.envios.length - 1]; const nums = disparosPorCliente(); const meus = conj ? [] : nums.get(f.k) || []; const soMeus = meus.filter((x) => !x.kc).length;
   const envio = (d) => { const s = instSomar([d]); const sit = cmSituacao(d); const tem = temMetrica(d);
-    return `<article class="envio cm" aria-label="${baseNome(d)}">
-      <div class="envio-top"><div><b>${baseNome(d)}</b><span class="note">${d.data_disparo ? (sit.k === "programado" ? "Programado para " : "Disparo em ") + fmtData(d.data_disparo) : "Sem data de disparo"}${d.remetente ? " · remetente " + esc(d.remetente) : ""}</span></div>
+    const rot = numsDisparo(nums, f, d);
+    return `<article class="envio cm" id="env-${esc(d.id)}" aria-label="${esc(rot.join(", "))} · ${baseNome(d)}">
+      <div class="envio-top"><div><b>${conj ? "" : esc(rot[0]) + " · "}${baseNome(d)}</b><span class="note">${d.data_disparo ? (sit.k === "programado" ? "Programado para " : "Disparo em ") + fmtData(d.data_disparo) : "Sem data de disparo"}${d.remetente ? " · remetente " + esc(d.remetente) : ""}</span>${conj ? `<div class="nums-disparo">${rot.map(tagNum).join("")}</div>` : ""}</div>
         <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">${sit.chip}${!conj && cmEnviado(d) && f.envios.filter(cmEnviado).length > 1 ? (d.retorno_em ? `<span class="chip ok sem-ponto"><i class="ti ti-circle-check" aria-hidden="true"></i>Retorno ${fmtData(d.retorno_em).slice(0, 5)}</span>` : `<span class="chip pendente sem-ponto"><i class="ti ti-circle-dashed" aria-hidden="true"></i>Sem retorno</span>`) : ""}${state.podeEditar ? `<button type="button" class="btn secundario" data-orc-ir="${esc(d.id)}"><i class="ti ti-file-invoice" aria-hidden="true"></i>Registrar orçamento</button><button type="button" class="btn secundario" data-ir="cm:${esc(d.id)}"><i class="ti ti-pencil" aria-hidden="true"></i>Editar</button>` : ""}</div></div>
       <div class="mini mini-6"><div><b>${num(d.tamanho_base) ?? "—"}</b><span>Tamanho da base</span></div><div><b>${num(d.base_limpa) ?? "—"}</b><span>Base limpa</span></div>
         <div><b>${tem ? br(pct(s.entregues, s.env)) + "%" : "—"}</b><span>Entregues</span></div><div><b>${tem ? br(pct(s.abertos, s.entregues)) + "%" : "—"}</b><span>Lido</span></div>
@@ -2163,13 +2187,13 @@ function telaCmFornecedor(k) {
       ${ref.base_link && /^https?:\/\//.test(ref.base_link) ? `<div><dt>Base de disparo</dt><dd><a href="${esc(ref.base_link)}" target="_blank" rel="noopener">Abrir a base</a></dd></div>` : ""}
       <div class="largo"><dt>Produto</dt><dd>${esc(f.produto || "—")}</dd></div>
     </dl>`}
+    ${meus.length > 1 ? disparosSecao(f.k) : ""}
     ${state.podeEditar && !conj ? `<div class="acoes"><button type="button" class="btn secundario" data-claude="forn:${esc(f.k)}"><i class="ti ti-sparkles" aria-hidden="true"></i>Pedir à IA</button><span class="note">Carta nova, follow-up${paresAB(f.envios.filter(cmEnviado)).length ? ", comparação do teste A/B" : ""} ou revisão de spam, já com os dados deste fornecedor.</span></div>` : ""}
     ${f.cz ? (() => { const c = fornNums({ k: f.k, f, envios: f.envios, czs: f.czs });
       return secao("h-cmd", "ti-arrows-join", "Resultado do disparo", "E-mail e WhatsApp juntos · as taxas de cada canal ficam abaixo", fornKpis([c]), ""); })() : ""}
-    ${secao("h-cmr", "ti-chart-bar", "Resultado do e-mail", "Envios com números do BillionMail", cmKpis(tot, null))}
+    ${secao("h-cmr", "ti-chart-bar", "Resultado do e-mail", `Envios com números do BillionMail${soMeus > 1 ? ` · soma dos ${soMeus} disparos` : ""}${gs.length ? " · só o que foi feito apenas para esta empresa" : ""}`, cmKpis(tot, null))}
     ${secao("h-cmv", "ti-mail-forward", "Envios", `${f.envios.length} envio(s)`, `<div class="envios">${f.envios.map(envio).join("")}</div>
       ${state.podeEditar ? `<button type="button" class="btn secundario" style="justify-self:start;margin-top:14px" data-ir="cm-novo:${esc(f.k)}"><i class="ti ti-plus" aria-hidden="true"></i>${conj ? "Novo envio para estes clientes" : "Novo envio deste fornecedor"}</button>` : ""}`)}
-    ${gs.length ? conjSecao(k, gs) : ""}
     ${(conj ? f.czs.length < f.envios.length : !f.cz) && czPodeCriar() ? `<div class="analise-nota"><i class="ti ti-brand-whatsapp" aria-hidden="true"></i><span>${conj && f.cz ? "Há envio sem lista do WhatsApp no ColdZap." : "A parte da base que vai pelo WhatsApp ainda não tem lista no ColdZap."} <button type="button" class="linkbtn" data-ir="cz-nova:${esc(f.k)}">Criar a lista do ColdZap</button></span></div>` : ""}
     ${f.cz ? (() => { const limpa = f.envios.reduce((a, d) => a + (num(d.base_limpa) || 0), 0); const datasEmail = [...new Set(f.envios.map((d) => d.data_disparo).filter(Boolean))].sort().map(fmtData).join(" e ");
       return `<section class="painel" aria-labelledby="h-cmb"><div class="section-head"><h2 id="h-cmb"><i class="ti ti-arrows-split" aria-hidden="true"></i>Base dividida em dois canais</h2><span class="note">${limpa + czm.total} leads no total · cada canal tem a sua data</span></div>
@@ -3603,14 +3627,15 @@ async function baixarDadosGeral(btn) {
 
     /* 4. Cold mail por fornecedor (e-mail) com o WhatsApp da mesma base ao lado */
     const t = totaisFrentes(mes);
-    const r4 = wb.addWorksheet("Cold mail"); titulo(r4, "Cold mail por fornecedor", gerado);
-    tabela(r4, 4, ["Fornecedor", "ID do cliente", "Produto", "Último envio", "Envios", "Base limpa", "Enviados", "Entregues", "% abertura", "Cliques", "CTR", "Respostas", "Orçamentos", "% orçamento / resposta", "WhatsApp · enviados", "WhatsApp · respostas", "WhatsApp · orçamentos"],
-      [30, 14, 30, 12, 8, 10, 10, 10, 10, 9, 8, 10, 11, 13, 12, 12, 12], [9, 11, 14]);
-    const forns = cmFornecedores(t.cs);
+    const r4 = wb.addWorksheet("Cold mail"); titulo(r4, "Cold mail por disparo", gerado);
+    tabela(r4, 4, ["Fornecedor", "ID do cliente", "Disparo", "Produto", "Último envio", "Envios", "Base limpa", "Enviados", "Entregues", "% abertura", "Cliques", "CTR", "Respostas", "Orçamentos", "% orçamento / resposta", "WhatsApp · enviados", "WhatsApp · respostas", "WhatsApp · orçamentos"],
+      [30, 14, 14, 30, 12, 8, 10, 10, 10, 10, 9, 8, 10, 11, 13, 12, 12, 12], [10, 12, 15]);
+    const nums = disparosPorCliente(); const forns = cmFornecedores().flatMap((f) => disparosDoGrupo(f).map((ds) => ({ ds: ds.filter((d) => t.cs.includes(d)), czs: ds.flatMap((d) => listasDoEnvio(f, d)) })).filter((x) => x.ds.length)
+      .map((x) => ({ ...recorte({ f, envios: x.ds, czs: x.czs }), rotulo: numsDisparo(nums, f, x.ds[0]).join(" · ") }))).sort((a, b) => b.ultima.localeCompare(a.ultima));
     forns.forEach((f) => { const z = f.cz ? czSomar(f.czs.map(czMetricas)) : null;
-      r4.addRow([f.nome, f.chave, f.produto, f.ultima ? fmtData(f.ultima) : "", f.envios.length, f.s.limpa, f.s.env, f.s.entregues, taxa(f.s.abertos, f.s.entregues), f.s.cliques, taxa(f.s.cliques, f.s.entregues),
+      r4.addRow([f.nome, f.chave, f.rotulo, f.produto, f.ultima ? fmtData(f.ultima) : "", f.envios.length, f.s.limpa, f.s.env, f.s.entregues, taxa(f.s.abertos, f.s.entregues), f.s.cliques, taxa(f.s.cliques, f.s.entregues),
         f.resp, f.orc, taxa(f.orc, f.resp), z ? z.enviados : null, z ? z.respostas : null, z ? z.orcamentos : null]); });
-    barras(r4, 13, 5, 4 + forns.length, "FF7C3AED");
+    barras(r4, 14, 5, 4 + forns.length, "FF7C3AED");
 
     /* 5. ColdZap por lista */
     const r5 = wb.addWorksheet("ColdZap"); titulo(r5, "ColdZap (WhatsApp do cold mail) por lista", gerado);
@@ -3776,7 +3801,7 @@ document.addEventListener("click", (ev) => {
   if (otr) { const l = otr.closest(".orc-linha"); const f = $("cmForm") || $("fidOrcForm"); if (l.dataset.orc && f) f.dataset.orcTirar = [f.dataset.orcTirar, l.dataset.orc].filter(Boolean).join(","); if ($("fidOrcForm")) $("fidOrcForm").dataset.sujo = "1"; l.remove(); return; }
   if (ev.target.closest("[data-tema]")) return trocarTema();
   if (ev.target.closest("[data-atualizar]")) return irParaVersao(versaoNova || VERSAO);
-  const rt = ev.target.closest("[data-retorno], [data-retorno-desfazer]"); if (rt) return cmMarcarRetorno(rt.dataset.retorno || rt.dataset.retornoDesfazer, rt.dataset.retorno != null, rt.dataset.retornoCli || "");
+  const rt = ev.target.closest("[data-retorno], [data-retorno-desfazer]"); if (rt) return cmMarcarRetorno(rt.dataset.retorno || rt.dataset.retornoDesfazer, rt.dataset.retorno != null, rt.dataset.retornoCli || "", rt.dataset.retornoSo || "");
   if (ev.target.closest("[data-forn-dois]")) { state.fornDois = !state.fornDois; return renderFornLista(); }
   if (ev.target.closest("[data-retorno-filtro]")) { state.cmRetorno = state.cmRetorno ? "" : "pendente"; return renderFornLista(); }
   const vs = ev.target.closest("[data-vista]");
