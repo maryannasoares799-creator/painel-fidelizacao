@@ -917,3 +917,25 @@ td .orc-para { margin-top: 8px; gap: 4px 10px; }
 .tabela-disp td:nth-child(2) { min-width: 130px; }
 .tabela-disp td.quebra small { white-space: normal; }
 .nums-disparo { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+/* Bloco da empresa: quem tem mais de um disparo na lista */
+.tabela-forn tr.linha-emp { cursor: pointer; }
+.tabela-forn tr.linha-emp:hover td, .tabela-forn tr.linha-emp.aberto td { background: var(--surface-2); }
+.bloco-btn { display: inline-flex; align-items: center; gap: 6px; background: none; border: 0; padding: 0; font: inherit; color: var(--ink); cursor: pointer; white-space: nowrap; }
+.bloco-btn i { font-size: 15px; color: var(--muted); transition: transform .15s; }
+.linha-emp.aberto .bloco-btn i { transform: rotate(90deg); }
+.tabela-forn .forn-nome { font-weight: 600; color: var(--ink); }
+.bloco-res { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; }
+.bloco-res .linkbtn { margin-left: auto; font-size: 13px; }
+.tabela-forn tr.filho td:first-child { padding-left: 31px; box-shadow: inset 3px 0 0 var(--f-cm); }
+.card.bloco-card { cursor: default; }
+.bloco-lista { display: grid; border-top: 1px solid var(--line-soft); }
+.bloco-item { position: relative; display: grid; gap: 2px; text-align: left; font: inherit; color: inherit; background: none; border: 0; border-bottom: 1px solid var(--line-soft); padding: 10px 22px 10px 0; cursor: pointer; }
+.bloco-item:last-child { border-bottom: 0; }
+.bloco-item:hover b { color: var(--f-cm); }
+.bi-top { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; font-size: 13px; color: var(--muted); }
+.bi-top b { font-weight: 600; color: var(--ink); }
+.bi-nums { font-size: 13px; color: var(--ink-2); }
+.bloco-item > i { position: absolute; right: 0; top: 50%; transform: translateY(-50%); color: var(--muted); }
+.card .linkbtn.go { text-decoration: none; justify-self: start; }
+.envio { scroll-margin-top: 16px; }
+.envio.destaque { outline: 2px solid var(--f-cm); outline-offset: 2px; }

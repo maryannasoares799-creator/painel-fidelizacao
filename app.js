@@ -53,7 +53,7 @@ const cmArvUltima = (fo) => { const u = (fo?.envios || []).filter(arvCompleta).p
 const state = {
   pastas: [], estrategia: null, disparos: [], leads: [], bases: {}, inst: [], cm: [], cz: [], czFid: [], czLeads: [], carregado: {}, czSel: new Set(), fidSel: new Set(),
   downloads: null, leadsOk: false, czOk: false, orcs: [], orcOk: false, orcErro: false, podeEditar: true, rota: { tipo: "inicio" }, vista: "caixas",
-  busca: "", canal: "", status: "", envio: "", leadsAberto: false, instMes: "", geralMes: "", cmMes: "", czMes: "", gMes: "", gFrente: "", gCanal: "", editMeta: false, fidMes: "", cmBusca: "", cmRetorno: "", fornBusca: "", fornMes: "", fornDois: false, czBuscaLista: "", instBusca: "",
+  busca: "", canal: "", status: "", envio: "", leadsAberto: false, instMes: "", geralMes: "", cmMes: "", czMes: "", gMes: "", gFrente: "", gCanal: "", editMeta: false, fidMes: "", cmBusca: "", cmRetorno: "", blocosAbertos: new Set(), blocosFechados: new Set(), fornBusca: "", fornMes: "", fornDois: false, czBuscaLista: "", instBusca: "",
   orcMes: "", orcCanal: "", orcFrente: "", orcBusca: "",
 };
 let db = null; let iniciado = false;
@@ -1917,34 +1917,80 @@ async function cmMarcarRetorno(k, marcar, kc = "", so = "") {
     window.alert(msg);
   }
 }
+/* ---------- O bloco da empresa ----------
+   Quem tem mais de um disparo na lista vira um bloco: fechado, mostra quantos são e a situação, sem somar números; aberto, uma linha
+   por disparo. Quem tem um só continua numa linha. Na busca, o bloco já vem aberto. */
+const emBlocos = (ls) => { const g = new Map(); ls.forEach((l) => { if (!g.has(l.k)) g.set(l.k, []); g.get(l.k).push(l); }); return [...g.values()]; };
+const blocoAberto = (k, busca) => (busca.trim() ? !state.blocosFechados.has(k) : state.blocosAbertos.has(k));
+const datasLinha = (l) => [...l.envios.map((d) => d.data_disparo), ...l.czs.map((z) => String(z.data || "").slice(0, 10))].filter(Boolean).sort();
+const nDisparos = (ls, tot) => { const n = tot.get(ls[0].k)?.length || ls.length; return n > ls.length ? `${ls.length} de ${n} disparos` : `${n} disparos`; };
+/* Situação dos disparos do bloco. No Cold mail, avisa os que saíram e estão sem os números; no Fornecedor, os que faltam responder. */
+function resumoBloco(ls, retorno) {
+  const c = {}; ls.forEach((l) => { let k = l.partes ? cmSitForn(l.partes[0].f).k : (datasLinha(l)[0] || "") > hojeLocal() ? "programado" : "ok"; if (retorno && k === "sem_metricas") k = "ok"; c[k] = (c[k] || 0) + 1; });
+  const pend = retorno ? ls.filter((l) => retornoLinha(l)?.r.k === "pendente").length : 0; const pl = (n, a, b) => `${n} ${n > 1 ? b : a}`;
+  const prox = ls.map((l) => datasLinha(l)[0]).filter((d) => d > hojeLocal()).sort()[0]; const ult = ls.flatMap(datasLinha).sort().pop();
+  return { chips: [["ok", "ok", "enviado", "enviados"], ["sem_metricas", "neutro", "sem números", "sem números"], ["hoje", "info", "hoje", "hoje"], ["programado", "info", "programado", "programados"], ["sem_data", "neutro", "sem data", "sem data"]]
+    .filter(([k]) => c[k]).map(([k, cls, a, b]) => `<span class="chip ${cls}">${pl(c[k], a, b)}</span>`).join("") + (pend ? `<span class="chip pendente sem-ponto"><i class="ti ti-circle-dashed" aria-hidden="true"></i>${pend} a responder</span>` : ""),
+    quando: prox ? `Próximo: ${fmtData(prox)}` : ult ? `Último: ${fmtData(ult)}` : "" };
+}
+/* Clique no disparo: abre a página e desce até ele. */
+const irDisparo = (l) => (l.partes && l.envios.length ? `data-ir="cmf:${esc(l.partes[0].f.k)}" data-env="${esc(l.envios[0].id)}"` : `data-ir="${esc(l.ir || "cmf:" + l.k)}"`);
+const celForn = (l, filho) => (filho
+  ? `<div class="who"><button type="button" class="linkbtn forn" ${irDisparo(l)}>${esc(l.envios[0]?.assunto || l.produto || "Abrir o disparo")}</button>${tagLinha(l)}${l.produto ? `<small title="${esc(l.produto)}">${esc(l.produto)}</small>` : ""}</div>`
+  : `<div class="who"><button type="button" class="linkbtn forn" data-ir="${esc(l.ir || "cmf:" + l.k)}">${esc(l.empresa || "Sem nome")}</button>${tagLinha(l)}<small title="${esc(l.produto || "")}">${esc(l.chave || "sem ID")}${l.produto ? " · " + esc(l.produto) : ""}</small></div>`);
+const trLinha = (l, filho) => (filho ? `<tr class="clicavel filho" ${irDisparo(l)}>` : `<tr class="clicavel" data-ir="${esc(l.ir || "cmf:" + l.k)}">`);
+function linhasBloco(forn, linha, busca, cols, retorno) {
+  const tot = disparosPorCliente();
+  return emBlocos(forn).map((ls) => { if (ls.length < 2) return linha(ls[0], false); const { k, empresa, chave } = ls[0]; const on = blocoAberto(k, busca); const r = resumoBloco(ls, retorno); const nd = nDisparos(ls, tot);
+    return `<tr class="linha-emp${on ? " aberto" : ""}" data-bloco="${esc(k)}"><td class="data"><button type="button" class="bloco-btn" data-bloco="${esc(k)}" aria-expanded="${on}" aria-label="${on ? "Fechar" : "Abrir"} os disparos de ${esc(empresa)}"><i class="ti ti-chevron-right" aria-hidden="true"></i><b>${nd}</b></button></td>
+      <td><div class="who"><b class="forn-nome">${esc(empresa || "Sem nome")}</b><small>${esc(chave || "sem ID")}</small></div></td>
+      <td colspan="${cols}"><div class="bloco-res">${r.chips}<span class="note">${r.quando}</span><button type="button" class="linkbtn" data-ir="cmf:${esc(k)}">Ver empresa</button></div></td></tr>${on ? ls.map((l) => linha(l, true)).join("") : ""}`; }).join("");
+}
+/* No modo caixas, a empresa com mais de um disparo é uma caixa só, com os disparos dentro. */
+function caixasBloco(forn, card, nums, retorno) {
+  const tot = disparosPorCliente();
+  return `<div class="grid-cards">${emBlocos(forn).map((ls) => { if (ls.length < 2) return card(ls[0]); const { k, empresa, chave } = ls[0]; const r = resumoBloco(ls, retorno);
+    return `<div class="card cm bloco-card"><div class="top"><div><div class="nome">${esc(empresa || "Sem nome")}</div><div class="sub">${esc(chave || "sem ID")} · ${nDisparos(ls, tot)}</div></div><span class="ico-frente" aria-hidden="true"><i class="ti ti-stack-2"></i></span></div>
+      <div style="display:flex;flex-wrap:wrap;gap:6px">${r.chips}</div>
+      <div class="bloco-lista">${ls.map((l) => { const dt = datasLinha(l)[0]; return `<button type="button" class="bloco-item" ${irDisparo(l)}><span class="bi-top"><b>Disparo ${l.n}</b><span>${dt ? fmtData(dt) : "Sem data"}</span>${tagLinha(l)}</span><span class="bi-nums">${nums(l)}</span><i class="ti ti-chevron-right" aria-hidden="true"></i></button>`; }).join("")}</div>
+      <button type="button" class="linkbtn go" data-ir="cmf:${esc(k)}">Ver empresa <i class="ti ti-arrow-right" aria-hidden="true"></i></button></div>`; }).join("")}</div>`;
+}
+/* A explicação do "Conjunto" só aparece quando há um à vista. */
+const notaVisivel = (forn, busca) => notaConj(state.vista === "lista" ? emBlocos(forn).filter((ls) => ls.length < 2 || blocoAberto(ls[0].k, busca)).flat() : forn);
+function alternarBloco(k) {
+  const cm = state.rota.tipo === "coldmail"; const st = (cm ? state.cmBusca : state.fornBusca).trim() ? state.blocosFechados : state.blocosAbertos; if (st.has(k)) st.delete(k); else st.add(k);
+  if (cm) renderCmLista(); else renderFornLista();
+  [...document.querySelectorAll(".bloco-btn")].find((b) => b.dataset.bloco === k)?.focus({ preventScroll: true });
+}
 /* Disparo que ainda não saiu: o resultado é 0. O traço fica para o envio que já saiu e está sem os números. */
 const cmSemEnvio = (f) => f.envios.length > 0 && f.envios.every((d) => d.data_disparo > hojeLocal());
+const cmNumsItem = (f) => { const v = (c, x) => (cmSemEnvio(f) || f.envios.some((d) => num(d[c]) != null) ? x : "—"); return `${f.envios.reduce((a, d) => a + (num(d.base_limpa) || 0), 0)} leads · ${v("respostas", f.resp)} resp. · ${v("orcamentos", f.orc)} orç.`; };
 const cmCardForn = (f) => { const sit = cmSitForn(f);
     return `<button type="button" class="card cm" data-ir="cmf:${esc(f.k)}">
       <div class="top"><div><div class="nome">${esc(f.empresa || "Sem nome")}</div><div class="sub">${esc(f.chave || "sem ID")}${f.produto ? " · " + esc(f.produto) : ""}</div></div><span class="ico-frente" aria-hidden="true"><i class="ti ti-mail-forward"></i></span></div>
       <div style="display:flex;flex-wrap:wrap;gap:6px">${tagNum(`Disparo ${f.n}`)}${tagLinha(f)}${sit.chip}<span class="chip neutro sem-ponto">${f.envios.length > 1 ? "Bases A e B" : baseNome(f.envios[0])}</span></div>
       <div class="stats"><div class="stat"><b>${f.s.limpa || f.envios.reduce((a, d) => a + (num(d.base_limpa) || 0), 0)}</b><span>base limpa</span></div><div class="stat"><b>${f.s.entregues || cmSemEnvio(f) ? br(pct(f.s.abertos, f.s.entregues)) + "%" : "—"}</b><span>lido</span></div><div class="stat"><b>${cmSemEnvio(f) || f.envios.some((d) => num(d.respostas) != null) ? f.resp : "—"}/${cmSemEnvio(f) || f.envios.some((d) => num(d.orcamentos) != null) ? f.orc : "—"}</b><span>respostas/orç.</span></div></div>
       <span class="go">Abrir fornecedor <i class="ti ti-arrow-right" aria-hidden="true"></i></span></button>`; };
-/* Modo lista: uma linha por disparo de cada fornecedor. O teste A/B aparece somado; cada metade fica na ficha.
+/* Modo lista: uma linha por fornecedor; quem tem mais de um disparo abre em bloco. O teste A/B aparece somado; cada metade fica na ficha.
    A situação é curta porque a data já está na primeira coluna. */
 const CM_CURTO = { ok: ["ok", "Enviado"], sem_metricas: ["neutro", "Sem números"], programado: ["info", "Programado"], hoje: ["info", "Disparo hoje"], sem_data: ["neutro", "Sem data"] };
 /* Base do disparo: inteira, metade A, metade B (ou A e B, no teste). */
 const cmBases = (f) => { const bs = f.envios.map((d) => (d.base_ab === "A" || d.base_ab === "B" ? d.base_ab : "Inteira")); return bs.map((b) => `<span class="tag ab">${b}</span>`).join(" "); };
 const chipCmCurto = (k) => { const [c, t] = CM_CURTO[k] || ["neutro", k]; return `<span class="chip ${c}">${t}</span>`; };
 function cmTabelaForn(forn) {
-  const linha = (f) => { const sit = cmSitForn(f); const zero = cmSemEnvio(f); const tem = zero || f.s.env > 0; const tr = (v) => (tem ? v : "—");
+  const linha = (f, filho) => { const sit = cmSitForn(f); const zero = cmSemEnvio(f); const tem = zero || f.s.env > 0; const tr = (v) => (tem ? v : "—");
     const datas = [...new Set(f.envios.map((d) => d.data_disparo).filter(Boolean))].sort();
     const quando = datas.length > 1 ? juntaE(datas.map((x) => fmtData(x).slice(0, 5))) : datas.length ? fmtData(datas[0]) : "Sem data";
     const limpa = f.envios.reduce((a, d) => a + (num(d.base_limpa) || 0), 0);
-    return `<tr class="clicavel" data-ir="cmf:${esc(f.k)}">
+    return `${trLinha(f, filho)}
       <td class="data"><b>Disparo ${f.n}</b><small>${quando}</small></td>
-      <td><div class="who"><button type="button" class="linkbtn forn" data-ir="cmf:${esc(f.k)}">${esc(f.empresa || "Sem nome")}</button>${tagLinha(f)}<small title="${esc(f.produto || "")}">${esc(f.chave || "sem ID")}${f.produto ? " · " + esc(f.produto) : ""}</small></div></td>
+      <td>${celForn(f, filho)}</td>
       <td class="base">${cmBases(f)}</td>
       <td>${chipCmCurto(sit.k)}</td>
       <td class="num">${limpa || "—"}</td><td class="num">${tr(f.s.entregues)}</td><td class="num">${tr(br(pct(f.s.abertos, f.s.entregues)) + "%")}</td><td class="num">${tr(f.s.cliques)}</td>
       <td class="num">${zero || f.envios.some((d) => num(d.respostas) != null) ? f.resp : "—"}</td><td class="num">${zero || f.envios.some((d) => num(d.orcamentos) != null) ? f.orc : "—"}</td></tr>`; };
   return `<div class="tbl-wrap"><table class="tabela-forn"><thead><tr><th>Disparo</th><th>Fornecedor</th><th>Base</th><th>Situação</th><th class="num">Base limpa</th><th class="num">Entregues</th><th class="num">% lido</th><th class="num">Cliques</th><th class="num">Respostas</th><th class="num">Orçamentos</th></tr></thead>
-    <tbody>${forn.map(linha).join("")}</tbody></table></div>`;
+    <tbody>${linhasBloco(forn, linha, state.cmBusca, 8, false)}</tbody></table></div>`;
 }
 /* Busca do Cold mail: fornecedor, ID do cliente, produto, solicitante, assunto ou data, sem diferença de acento ou maiúscula.
    Filtra a lista de fornecedores; os números do topo continuam sendo de todos. */
@@ -1958,7 +2004,7 @@ function cmFiltrados() {
   return { todos, forn: todos.filter((l) => bateBusca(state.cmBusca, [l.empresa, l.chave, l.produto, l.solicitante, `disparo ${l.n}`, ...l.envios.flatMap((d) => [d.assunto, fmtData(d.data_disparo)])])) };
 }
 const cmContagem = ({ todos, forn }) => { const noMes = state.cmMes ? ` em ${nomeMes(state.cmMes).toLowerCase()}` : "";
-  return `${state.cmBusca.trim() ? `${nForns(forn)} de ${nForns(todos)}` : nForns(todos)} fornecedor(es)${noMes} · uma linha por disparo`; };
+  return `${state.cmBusca.trim() ? `${nForns(forn)} de ${nForns(todos)}` : nForns(todos)} fornecedor(es)${noMes} · mais recentes primeiro`; };
 /* Filtro rápido das solicitações sem retorno. Conta sobre o período escolhido. */
 function cmRetornoFiltro({ todos }) {
   const n = todos.filter((x) => retornoLinha(x).r.k === "pendente").length; const on = state.cmRetorno === "pendente";
@@ -1968,7 +2014,7 @@ function cmRetornoFiltro({ todos }) {
 function cmListaHtml({ todos, forn }) {
   if (!todos.length && state.cmMes) return vazio("ti-calendar-off", `Nenhum envio em ${nomeMes(state.cmMes).toLowerCase()}.`, "Escolha outro mês ou “Todos os meses” no Período.");
   if (!forn.length) return vazio("ti-search-off", "Nenhum fornecedor encontrado.", `Nada com “${esc(state.cmBusca.trim())}”${state.cmMes ? ` em ${nomeMes(state.cmMes).toLowerCase()}` : ""}. Confira o nome, busque pelo ID do cliente ou escolha “Todos os meses”.`);
-  return (state.vista === "lista" ? cmTabelaForn(forn) : `<div class="grid-cards">${forn.map(cmCardForn).join("")}</div>`) + notaConj(forn);
+  return (state.vista === "lista" ? cmTabelaForn(forn) : caixasBloco(forn, cmCardForn, cmNumsItem, false)) + notaVisivel(forn, state.cmBusca);
 }
 const cmBuscaBarra = (fl) => `<div class="busca-barra"><label class="busca-campo" for="cmBusca"><i class="ti ti-search" aria-hidden="true"></i><input type="search" id="cmBusca" value="${esc(state.cmBusca)}" placeholder="Buscar por fornecedor, ID do cliente ou produto" aria-label="Buscar fornecedor" autocomplete="off"></label><span class="note" id="cmContagem" role="status">${cmContagem(fl)}</span></div>`;
 /* Redesenha só a lista e a tabela, sem tirar o cursor do campo de busca. */
@@ -2029,16 +2075,16 @@ const fornQuando = (c) => { const em = c.datas.length > 1 ? juntaE(c.datas.map((
   const zap = juntaE(c.dzs.map((x) => fmtData(x).slice(0, 5)));
   return `${em || (c.dzs.length ? fmtData(c.dzs[0]) : "Sem data")}${em && zap && c.dzs.join() !== c.datas.join() ? `<br>WhatsApp ${zap}` : ""}`; };
 function fornTabela(cs) {
-  const linha = (c) => `<tr class="clicavel" data-ir="${esc(c.ir)}">
+  const linha = (c, filho) => `${trLinha(c, filho)}
       <td class="data"><b>Disparo ${c.n}</b><small>${fornQuando(c)}</small></td>
-      <td><div class="who"><button type="button" class="linkbtn forn" data-ir="${esc(c.ir)}">${esc(c.empresa || "Sem nome")}</button>${tagLinha(c)}<small title="${esc(c.produto || "")}">${esc(c.chave || "sem ID")}${c.produto ? " · " + esc(c.produto) : ""}</small></div></td>
+      <td>${celForn(c, filho)}</td>
       <td class="base">${fornCanais(c)}</td>
       <td class="retorno">${retornoLinhaHtml(c, true)}</td>
       <td class="num div">${fornDiv(c.leads, c.e.limpa, c.envios.length && c.z ? c.z.total : null)}</td>
       <td class="num div">${fornDiv(c.resp, c.e.resp, c.envios.length && c.z ? c.z.resp : null)}</td>
       <td class="num div">${fornDiv(c.orc, c.e.orc, c.envios.length && c.z ? c.z.orc : null)}</td></tr>`;
   return `<div class="tbl-wrap"><table class="tabela-forn tabela-camp"><thead><tr><th>Disparo</th><th>Fornecedor</th><th>Canais</th><th>Retorno</th><th class="num">Leads</th><th class="num">Respostas</th><th class="num">Orçamentos</th></tr></thead>
-    <tbody>${cs.map(linha).join("")}</tbody></table></div>`;
+    <tbody>${linhasBloco(cs, linha, state.fornBusca, 5, true)}</tbody></table></div>`;
 }
 const fornCard = (c) => `<button type="button" class="card cm" data-ir="${esc(c.ir)}">
     <div class="top"><div><div class="nome">${esc(c.empresa || "Sem nome")}</div><div class="sub">${esc(c.chave || "sem ID")}${c.produto ? " · " + esc(c.produto) : ""}</div></div><span class="ico-frente" aria-hidden="true"><i class="ti ti-building-store"></i></span></div>
@@ -2059,13 +2105,13 @@ function fornDoisFiltro({ todos }) {
   return `<button type="button" class="filtro-retorno filtro-dois${on ? " on" : ""}" data-forn-dois aria-pressed="${on}" title="${on ? "Mostrar todos os fornecedores" : "Mostrar só os disparos com e-mail e WhatsApp"}"><i class="ti ti-arrows-join" aria-hidden="true"></i>${n} com os dois canais${on ? `<i class="ti ti-x" aria-hidden="true"></i>` : ""}</button>`;
 }
 const fornContagem = ({ todos, forn }) => { const noMes = state.fornMes ? ` em ${nomeMes(state.fornMes).toLowerCase()}` : "";
-  return `${state.fornBusca.trim() || state.cmRetorno || state.fornDois ? `${nForns(forn)} de ${nForns(todos)}` : nForns(todos)} fornecedor(es)${noMes} · uma linha por disparo`; };
+  return `${state.fornBusca.trim() || state.cmRetorno || state.fornDois ? `${nForns(forn)} de ${nForns(todos)}` : nForns(todos)} fornecedor(es)${noMes} · mais recentes primeiro`; };
 function fornListaHtml({ todos, forn }) {
   if (state.fornDois && !state.cmRetorno && todos.length && !forn.length && !state.fornBusca.trim()) return vazio("ti-arrows-join", "Nenhum disparo com os dois canais.", state.fornMes ? "Nenhum fornecedor teve e-mail e WhatsApp neste período." : "Nenhum fornecedor tem lista no ColdZap ainda.");
   if (state.cmRetorno && todos.length && !forn.length && !state.fornBusca.trim()) return vazio("ti-circle-check", "Nenhuma solicitação a responder.", "Todos os disparos já feitos tiveram retorno ao solicitante.");
   if (!todos.length && state.fornMes) return vazio("ti-calendar-off", `Nenhum disparo em ${nomeMes(state.fornMes).toLowerCase()}.`, "Escolha outro mês ou “Todos os meses” no Período.");
   if (!forn.length) return vazio("ti-search-off", "Nenhum fornecedor encontrado.", `Nada com “${esc(state.fornBusca.trim())}”. Confira o nome ou busque pelo ID do cliente.`);
-  return (state.vista === "lista" ? fornTabela(forn) : `<div class="grid-cards">${forn.map(fornCard).join("")}</div>`) + notaConj(forn);
+  return (state.vista === "lista" ? fornTabela(forn) : caixasBloco(forn, fornCard, (c) => `${c.leads} leads · ${c.resp} resp. · ${c.orc} orç.`, true)) + notaVisivel(forn, state.fornBusca);
 }
 function renderFornLista() {
   const l = $("fornLista"); if (!l) return render();
@@ -2075,7 +2121,7 @@ function renderFornLista() {
   const df = $("fornDoisFiltro"); if (df) df.innerHTML = fornDoisFiltro(fl);
 }
 function telaFornecedor() {
-  cab("Fornecedor", "Cartas com o produto de um fornecedor, a pedido do solicitante. Cada linha da lista é um disparo do fornecedor (Disparo 1, Disparo 2…), com os dois canais: o e-mail (Cold mail) e o WhatsApp (ColdZap). Aqui as respostas e os orçamentos somam; as taxas de cada canal ficam nas páginas deles.");
+  cab("Fornecedor", "Cartas com o produto de um fornecedor, a pedido do solicitante. Quem tem mais de um disparo aparece num bloco, com o Disparo 1, o Disparo 2… Cada disparo reúne os dois canais: o e-mail (Cold mail) e o WhatsApp (ColdZap). Aqui as respostas e os orçamentos somam; as taxas de cada canal ficam nas páginas deles.");
   if (!state.carregado.inst || !state.carregado.cz) return carregando();
   const mes = state.fornMes; const cs = fornCampanhas(mes);
   const meses = mesesDe([...state.cm.map((d) => d.data_disparo), ...state.cz.map((z) => z.data)]);
@@ -2090,7 +2136,7 @@ function telaFornecedor() {
 }
 
 function telaColdmail() {
-  cab("Cold mail", "Cartas personalizadas por fornecedor, enviadas pelo BillionMail. Cada linha da lista é um disparo do fornecedor (Disparo 1, Disparo 2…); a parte da base que vai pelo WhatsApp fica no ColdZap.");
+  cab("Cold mail", "Cartas personalizadas por fornecedor, enviadas pelo BillionMail. Quem tem mais de um disparo aparece num bloco, com o Disparo 1, o Disparo 2…; a parte da base que vai pelo WhatsApp fica no ColdZap.");
   if (!state.carregado.inst) return carregando();
   const forn = cmFornecedores();
   /* Período: os números e o funil mostram só os envios com disparo no mês escolhido (vazio = todos os meses). */
@@ -3849,9 +3895,11 @@ document.addEventListener("click", (ev) => {
   const apn = ev.target.closest("[data-apagar-nao]");
   if (apn) { $("apagarBox").innerHTML = `<button type="button" class="btn secundario" data-apagar="${esc(apn.dataset.apagarNao)}">Excluir disparo</button>`; return; }
   const apok = ev.target.closest("[data-apagar-ok]"); if (apok) return apagarInst(apok.dataset.apagarOk, apok);
-  const b = ev.target.closest("[data-ir]"); if (!b) return;
+  const b = ev.target.closest("[data-ir]"); if (!b) { const bl = ev.target.closest("[data-bloco]"); if (bl) alternarBloco(bl.dataset.bloco); return; }
   const i = b.dataset.ir.indexOf(":");
+  const env = b.dataset.env;
   ir(i < 0 ? { tipo: b.dataset.ir } : { tipo: b.dataset.ir.slice(0, i), id: b.dataset.ir.slice(i + 1) });
+  const alvo = env && document.getElementById("env-" + env); if (alvo) { alvo.classList.add("destaque"); alvo.scrollIntoView({ block: "start" }); }
 });
 document.addEventListener("submit", (ev) => { if (ev.target.id === "instForm") { ev.preventDefault(); salvarInst(ev.target); } if (ev.target.id === "cmForm") { ev.preventDefault(); salvarCm(ev.target); } if (ev.target.id === "fidOrcForm") { ev.preventDefault(); salvarFidOrc(ev.target); } if (ev.target.id === "fidForm") { ev.preventDefault(); salvarFid(ev.target); } if (ev.target.id === "czForm") { ev.preventDefault(); salvarCzForm(ev.target); } if (ev.target.id === "metaForm") { ev.preventDefault(); salvarMeta(ev.target); } });
 document.addEventListener("toggle", (ev) => { if (ev.target.id === "leadsDet") state.leadsAberto = ev.target.open;
@@ -3874,8 +3922,8 @@ document.addEventListener("input", (ev) => {
   const fo = ev.target.closest?.("#fidOrcForm"); if (fo) fo.dataset.sujo = "1";
   if (ev.target.id === "busca") { state.busca = ev.target.value; renderLeadsSomente(); }
   if (ev.target.id === "czbusca") { state.busca = ev.target.value; renderCzLeads(); }
-  if (ev.target.id === "cmBusca") { state.cmBusca = ev.target.value; renderCmLista(); }
-  if (ev.target.id === "fornBusca") { state.fornBusca = ev.target.value; renderFornLista(); }
+  if (ev.target.id === "cmBusca") { state.cmBusca = ev.target.value; state.blocosFechados.clear(); renderCmLista(); }
+  if (ev.target.id === "fornBusca") { state.fornBusca = ev.target.value; state.blocosFechados.clear(); renderFornLista(); }
   if (ev.target.id === "czBuscaLista") { state.czBuscaLista = ev.target.value; renderCzLista(); }
   if (ev.target.id === "instBusca") { state.instBusca = ev.target.value; renderInstLista(); }
   if (ev.target.id === "orcBusca") { state.orcBusca = ev.target.value; renderOrcLista(); }
